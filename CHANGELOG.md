@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-07
+
+Satori now ships helm.js 0.16.0, up from 0.14.4. It brings the fixes from helm.js's first full audit. Nothing else changes.
+
+### Fixed
+
+- A quick second click can no longer skip a confirmation, such as the one before deleting your own post.
+- Leaving a page now stops its polling and infinite scroll. Before, they kept running in the background after each move within Satori.
+- Going back or forward no longer shows posts twice in a feed.
+- helm.js no longer leaves its internal names on the page, where other scripts could overwrite them.
+
+### Changed
+
+- helm.js 0.16.0 can also show back-to-top pills, open menus on right-click and handle keyboard shortcuts. Satori doesn't use these yet. They're for the One Satori design, which comes in a later release.
+
 ## [0.7.1] - 2026-12-07
 
 A maintenance release that brings the dependencies and Node up to date. Nothing about how Satori works has changed.
