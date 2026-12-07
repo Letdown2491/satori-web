@@ -1,7 +1,7 @@
 # satori — a local single-user daemon. No build step: Node runs the
 # TypeScript directly via type-stripping (see package.json). Runtime needs only
 # nostr-tools; typescript/@types are devDependencies used for `npm run typecheck`.
-FROM node:24-alpine
+FROM node:26-alpine
 
 WORKDIR /app
 
@@ -25,4 +25,4 @@ EXPOSE 8787
 ENV HOST=0.0.0.0 PORT=8787
 
 # Production default; docker-compose overrides this with `npm run dev` (--watch).
-CMD ["node", "--experimental-strip-types", "src/server.ts"]
+CMD ["node", "src/server.ts"]

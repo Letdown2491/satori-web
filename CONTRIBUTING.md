@@ -11,7 +11,7 @@ npm run typecheck  # tsc --noEmit (strict) - the quality gate
 ```
 
 **No build step.** Node runs the TypeScript directly via type-stripping, so there is no
-compile/bundle. Requires **Node >= 22.6** (global `WebSocket` + native TS stripping).
+compile/bundle. Requires **Node >= 22.18** (global `WebSocket` + native TS stripping without a flag).
 Because `tsc` passing does not guarantee the runtime *loads* every module, the project
 also boots the server in CI as a smoke test; `npm start` locally does the same check.
 

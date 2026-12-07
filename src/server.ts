@@ -1,5 +1,5 @@
 // Owned HTTP server (Node http) - routing, static assets, and per-request session
-// resolution. No web framework. Run with: node --experimental-strip-types src/server.ts
+// resolution. No web framework. Run with: node src/server.ts
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';

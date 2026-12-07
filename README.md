@@ -67,7 +67,7 @@ npm install
 npm start          # http://127.0.0.1:8787
 ```
 
-Requires Node 22.6 or newer. Sign in with a `bunker://` string or a NIP-07 extension
+Requires Node 22.18 or newer. Sign in with a `bunker://` string or a NIP-07 extension
 (Alby, nos2x, and friends).
 
 Prefer Docker? This also brings up a Tor sidecar for `.onion` relays:

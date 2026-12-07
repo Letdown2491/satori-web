@@ -17,7 +17,7 @@ import { readdirSync, statSync } from 'node:fs';
 // undo holds. This matches what `node --watch src/server.ts` effectively watched.
 const WATCH = ['src'];
 const INTERVAL = 700; // ms between polls
-const RUN = ['--experimental-strip-types', 'src/server.ts'];
+const RUN = ['src/server.ts'];
 
 let child = null;
 

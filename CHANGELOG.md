@@ -4,6 +4,19 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-07
+
+A maintenance release that brings the dependencies and Node up to date. Nothing about how Satori works has changed.
+
+### Changed
+
+- Node 22.18 or newer is now required, up from 22.6. Node runs the TypeScript without the `--experimental-strip-types` flag from that version on, so the flag is gone from every script. The Docker image moves to Node 26, the current LTS.
+- nostr-tools is updated to 2.26 and ws to 8.23. TypeScript 7 now does the type checking.
+
+### Security
+
+- The SOCKS library that carries traffic to Tor depended on a version of `ip-address` with several advisories, including ones about telling private addresses from public ones. Satori's own SSRF guard never used it, and the SOCKS library only parses the address of your own Tor proxy with it, so the practical risk was low. It is updated to the fixed version anyway.
+
 ## [0.7.0] - 2026-08-01
 
 ### Added
