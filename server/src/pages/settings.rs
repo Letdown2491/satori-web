@@ -8,7 +8,8 @@
 
 use std::sync::RwLock;
 
-use axum::extract::{Form, State};
+use crate::form::Form;
+use axum::extract::State;
 use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;

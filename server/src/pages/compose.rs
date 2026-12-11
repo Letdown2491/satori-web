@@ -9,7 +9,8 @@
 
 use std::time::{Duration, Instant};
 
-use axum::extract::{Form, Path, Query, State};
+use crate::form::Form;
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};

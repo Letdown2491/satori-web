@@ -12,11 +12,12 @@ description = "Satori for the web: a single-user Nostr client server-rendered on
 # sibling checkout instead (CONTRIBUTING.md); that file is not committed.
 satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "89c5546a7b81e549d4ad67550a0c0c5a8f53bc1a", features = ["browser"] }
 nostr = "0.45"
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
 maud = { version = "0.27", features = ["axum"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+serde_urlencoded = "0.7"
 rand = "0.8"
 sha2 = "0.10"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }

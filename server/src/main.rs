@@ -13,6 +13,7 @@
 
 mod assets;
 mod auth;
+mod form;
 mod pages;
 mod render;
 mod shell;
