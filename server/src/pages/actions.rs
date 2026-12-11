@@ -129,7 +129,7 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
             a href={ "/new?reply=" (note) } aria-label="Reply" title="Reply" { (icon(Icon::Reply)) }
 
             details class="act-menu" h-dismiss {
-                summary class=[shown.map(|_| "on")] aria-label=(react_label) title="React" {
+                summary id={ "rs-" (k) } class=[shown.map(|_| "on")] aria-label=(react_label) title="React" {
                     @match shown {
                         Some(c) if !is_heart(c) => span class="glyph" aria-hidden="true" { (c) },
                         _ => (icon(Icon::Heart)),
@@ -168,7 +168,7 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
             }
 
             details class="act-menu" h-dismiss {
-                summary class=[listed.then_some("on")] aria-label=(if listed { "In a list" } else { "Add to list" }) title="Add to list" {
+                summary id={ "ls-" (k) } class=[listed.then_some("on")] aria-label=(if listed { "In a list" } else { "Add to list" }) title="Add to list" {
                     (icon(Icon::Bookmark))
                 }
                 div class="menu" role="menu" id={ "lists-" (k) }
@@ -215,8 +215,12 @@ fn reactions_menu(ev: &Event, mine: &Mine) -> Markup {
         div class="menu reactions" role="menu" id={ "react-" (k) } {
             @for (i, (glyph, name)) in REACTIONS.iter().enumerate() {
                 @let on = sent.is_some_and(|v| v.iter().any(|c| c == glyph));
+                // The choice shows on the bar's button at once when it
+                // changes that button: a first reaction, or taking back the
+                // only one. The menu closes as it's chosen (helm.js).
+                @let flips_bar = sent.is_none_or(|v| v.is_empty() || (on && v.len() == 1));
                 form method="post" action={ (base) "/react" } h-target={ "#act-" (k) } h-swap="outer"
-                    h-optimistic="class:on" h-optimistic-target={ "#rx-" (k) "-" (i) } {
+                    h-optimistic="class:on" h-optimistic-target=(if flips_bar { format!("#rs-{k}") } else { format!("#rx-{k}-{i}") }) {
                     input type="hidden" name="content" value=(glyph);
                     button id={ "rx-" (k) "-" (i) } role="menuitemcheckbox" aria-checked=(on) class=[on.then_some("on")]
                         aria-label=(if on { format!("Take back {name}") } else { name.to_string() }) title=(name) {
@@ -234,7 +238,8 @@ fn lists_menu(ev: &Event, mine: &Mine, sets: &[BookmarkSet]) -> Markup {
     let entry = |i: usize, d: &str, name: &str, on: bool| {
         html! {
             form method="post" action={ (base) "/list" } h-target={ "#act-" (k) } h-swap="outer"
-                h-optimistic="class:on" h-optimistic-target={ "#ls-" (k) "-" (i) } {
+                // Bookmarks is what the bar's button shows; a set only marks its row.
+                h-optimistic="class:on" h-optimistic-target=(if i == 0 { format!("#ls-{k}") } else { format!("#ls-{k}-{i}") }) {
                 input type="hidden" name="d" value=(d);
                 button id={ "ls-" (k) "-" (i) } role="menuitemcheckbox" aria-checked=(on) class=[on.then_some("on")] {
                     span class="check" aria-hidden="true" { @if on { "✓" } }
