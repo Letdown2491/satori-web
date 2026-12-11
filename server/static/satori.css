@@ -113,11 +113,16 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 80px; }
     .shell .topbar { max-width: 640px; box-sizing: border-box; border-right: 1px solid var(--hairline); }
     .shell main { margin: 0; padding: 0 0 32px; max-width: 640px; border-right: 1px solid var(--hairline); min-height: 100vh; }
 }
-/* Once there's room beside it, the column sits in the middle of the space
-   next to the sidebar, as desktop's single column does. Below that the
-   gaps would be slivers, so it stays against the sidebar. */
-@media (min-width: 1000px) {
-    .shell .topbar, .shell main { width: 100%; box-sizing: border-box; margin-inline: auto; border-left: 1px solid var(--hairline); }
+/* The column sits in the middle of the window, as desktop's single column
+   does. The page area starts after the 240px sidebar, so its middle is
+   half the area less 440px from that edge (240 / 2 + 640 / 2). When the
+   window is too narrow for that, it stays against the sidebar. */
+@media (min-width: 900px) {
+    .shell .topbar, .shell main { width: 100%; box-sizing: border-box; margin-left: max(0px, calc(50% - 440px)); }
+}
+/* A line on its left too, once the gap beside the sidebar is more than a sliver. */
+@media (min-width: 1160px) {
+    .shell .topbar, .shell main { border-left: 1px solid var(--hairline); }
 }
 /* A first paragraph's margin stays inside the page instead of pushing it down. */
 main { display: flow-root; }
@@ -322,9 +327,8 @@ html[data-nip07] [data-nip07-only] { display: block; }
     background: var(--panel); border: 1px solid var(--hairline); border-radius: 8px; padding: 8px 16px;
     font-size: 14px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25);
 }
-/* Under the column: against the sidebar, then centered beside it. */
-@media (min-width: 900px) { .toast { bottom: 24px; left: 560px; } }
-@media (min-width: 1000px) { .toast { left: calc(120px + 50vw); } }
+/* Under the column: against the sidebar, then in the middle of the window. */
+@media (min-width: 900px) { .toast { bottom: 24px; left: max(560px, 50%); } }
 html[data-nostr-busy] .signing-toast { display: block; }
 .note-toast:not(:empty) { display: flex; align-items: center; gap: 8px; }
 .note-toast.error { border-color: var(--vermilion); }
