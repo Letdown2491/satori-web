@@ -41,11 +41,18 @@ static CHALLENGES: std::sync::Mutex<Vec<(String, Instant)>> = std::sync::Mutex::
 // --- pages -------------------------------------------------------------------
 
 pub async fn page(State(app): State<Shared>, headers: axum::http::HeaderMap) -> Response {
-    if app.core.pubkey().is_some() && app.sessions.valid(&headers) {
+    let session = app.sessions.valid(&headers);
+    if app.core.pubkey().is_some() && session {
         return Redirect::to("/").into_response();
+    }
+    if session {
+        // Signed in with an extension before the server restarted.
+        return shell::bare("Sign in", form(Some(RESTARTED)));
     }
     shell::bare("Sign in", form(None))
 }
+
+const RESTARTED: &str = "Satori restarted, so your browser extension needs to sign you in again.";
 
 fn form(error: Option<&str>) -> Markup {
     html! {

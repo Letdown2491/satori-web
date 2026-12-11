@@ -1,5 +1,6 @@
 //! The page frame (design.md, Navigation): your avatar's menu, Home,
-//! Search, New post and Notifications. Wide screens get desktop's sidebar,
+//! New post and Notifications. Search joins with #14 and Messages with #11,
+//! in 0.9.0; until then they're left out. Wide screens get desktop's sidebar,
 //! narrow ones Android's header and bottom tabs; the stylesheet picks.
 //! Everything is HTML and CSS first: the menu is a `<details>`, and the
 //! links are links.
@@ -16,7 +17,6 @@ use crate::state::App;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Nav {
     Home,
-    Search,
     Notifications,
     None,
 }
@@ -46,6 +46,18 @@ pub fn secure(mut res: Response) -> Response {
 }
 
 /// A piece of a page, for helm.js to swap in.
+/// Whether helm.js sent the request (it answers `H-Redirect` with a full
+/// page load).
+pub fn is_helm_request(headers: &axum::http::HeaderMap) -> bool {
+    headers.get("h-request").is_some_and(|v| v == "true")
+}
+
+/// Whether helm.js wants a piece of a page rather than a page. A boosted
+/// link targets the body and wants the whole page.
+pub fn is_fragment_request(headers: &axum::http::HeaderMap) -> bool {
+    is_helm_request(headers) && headers.get("h-target").is_some_and(|t| t != "body")
+}
+
 pub fn fragment(m: Markup) -> Response {
     secure(m.into_response())
 }
@@ -135,7 +147,6 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                         (you)
                         nav aria-label="Main" {
                             a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
-                            a href="/search" aria-current=[current(Nav::Search)] { (icon(Icon::Search)) "Search" }
                             a href="/notifications" aria-current=[current(Nav::Notifications)] { (icon(Icon::Bell)) "Notifications" }
                         }
                         a class="button primary new-post" href="/new" { "New post" }
@@ -153,7 +164,6 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                 }
                 nav class="tabs" aria-label="Main" {
                     a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
-                    a href="/search" aria-current=[current(Nav::Search)] { (icon(Icon::Search)) "Search" }
                     a class="new-post" href="/new" { (icon(Icon::Plus)) "New post" }
                     a href="/notifications" aria-current=[current(Nav::Notifications)] { (icon(Icon::Bell)) "Notifications" }
                 }
@@ -174,7 +184,6 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
 #[derive(Clone, Copy)]
 pub enum Icon {
     Home,
-    Search,
     Bell,
     Plus,
 }
@@ -182,7 +191,6 @@ pub enum Icon {
 pub fn icon(which: Icon) -> Markup {
     let path = match which {
         Icon::Home => "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
-        Icon::Search => "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2",
         Icon::Bell => "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
         Icon::Plus => "M12 5v14M5 12h14",
     };
@@ -204,5 +212,37 @@ pub fn qr_svg(text: &str) -> Markup {
             PreEscaped(svg[start..].to_owned())
         }
         Err(_) => html! {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::{HeaderMap, HeaderValue};
+
+    fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        for (k, v) in pairs {
+            h.insert(*k, HeaderValue::from_static(v));
+        }
+        h
+    }
+
+    /// A boosted link loads a whole page; a loader with its own target
+    /// wants a piece. Sending a piece to a boosted link would drop the
+    /// shell, and a page to a loader would nest one page in another.
+    #[test]
+    fn fragments_only_for_loaders_with_a_target() {
+        assert!(is_fragment_request(&headers(&[
+            ("h-request", "true"),
+            ("h-target", "#more")
+        ])));
+        assert!(!is_fragment_request(&headers(&[
+            ("h-request", "true"),
+            ("h-target", "body")
+        ])));
+        assert!(!is_fragment_request(&headers(&[("h-request", "true")])));
+        assert!(!is_fragment_request(&headers(&[("h-target", "#more")])));
+        assert!(is_helm_request(&headers(&[("h-request", "true")])));
     }
 }

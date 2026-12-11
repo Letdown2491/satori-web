@@ -251,8 +251,19 @@ pub async fn gate(State(app): State<Shared>, req: Request, next: Next) -> Respon
         return (StatusCode::FORBIDDEN, "Cross-site request refused.").into_response();
     }
     let path = req.uri().path();
-    if public(path) || app.sessions.valid(req.headers()) {
+    // A session needs a signed-in account behind it. A browser extension's
+    // sign-in ends when the server restarts (the extension can't be asked
+    // to resume), so a cookie alone isn't enough.
+    if public(path) || (app.sessions.valid(req.headers()) && app.core.pubkey().is_some()) {
         return next.run(req).await;
+    }
+    if crate::shell::is_helm_request(req.headers()) {
+        // helm.js follows this with a full page load, instead of swapping
+        // the sign-in page into a piece of the current one.
+        let mut res = (StatusCode::UNAUTHORIZED, "Sign in first.").into_response();
+        res.headers_mut()
+            .insert("H-Redirect", HeaderValue::from_static("/login"));
+        return res;
     }
     if req.method() == Method::GET {
         Redirect::to("/login").into_response()

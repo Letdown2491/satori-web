@@ -111,13 +111,15 @@ pub fn avatar(pk: Option<&PublicKey>, profile: Option<&Profile>, size: &str) -> 
             html! { img class={ "avatar " (size) } src=(img_url(url, true)) alt="" loading="lazy" decoding="async"; }
         }
         None => {
+            // An empty circle until a name is known: a dot or a key's
+            // first letter reads as a glitch.
+            let _ = pk;
             let initial = profile
                 .map(|p| p.display())
+                .filter(|n| !n.is_empty() && !n.starts_with("npub1"))
                 .and_then(|n| n.chars().next())
-                .or_else(|| pk.map(|_| '·'))
-                .unwrap_or('·')
-                .to_uppercase()
-                .to_string();
+                .map(|c| c.to_uppercase().to_string())
+                .unwrap_or_default();
             html! { span class={ "avatar ph " (size) } aria-hidden="true" { (initial) } }
         }
     }
@@ -170,6 +172,112 @@ pub async fn img(State(app): State<Shared>, Query(q): Query<ImgQuery>) -> Respon
     res
 }
 
+/// A post's words with links: web addresses become links (opened without
+/// telling the site where they came from), `nostr:` mentions of people
+/// become their names, and mentions of posts link to them.
+pub fn content(text: &str, profiles: &HashMap<PublicKey, Profile>) -> Markup {
+    let mut parts: Vec<Markup> = Vec::new();
+    let mut plain = String::new();
+    // Blank lines around a post would show as empty space.
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let next = ["https://", "http://", "nostr:"]
+            .iter()
+            .filter_map(|p| rest.find(p))
+            .min();
+        let Some(at) = next else {
+            plain.push_str(rest);
+            break;
+        };
+        // Only at the start of a word.
+        if at > 0 && !rest[..at].ends_with(|c: char| c.is_whitespace() || c == '(') {
+            let skip = at + rest[at..].find(':').map_or(1, |i| i + 1);
+            plain.push_str(&rest[..skip]);
+            rest = &rest[skip..];
+            continue;
+        }
+        plain.push_str(&rest[..at]);
+        let word_end = rest[at..]
+            .find(char::is_whitespace)
+            .map_or(rest.len(), |i| at + i);
+        let mut word = &rest[at..word_end];
+        // Punctuation after a link belongs to the sentence.
+        while word.ends_with(['.', ',', '!', '?', ')', ';', ':', '"', '\'']) {
+            word = &word[..word.len() - 1];
+        }
+        let consumed = at + word.len();
+        let link = if let Some(id) = word.strip_prefix("nostr:") {
+            mention(id, profiles)
+        } else if word.len() > "https://".len() {
+            Some(
+                html! { a href=(word) target="_blank" rel="noopener noreferrer nofollow" { (shorten_url(word)) } },
+            )
+        } else {
+            None
+        };
+        match link {
+            Some(m) => {
+                parts.push(html! { (plain) });
+                plain.clear();
+                parts.push(m);
+            }
+            None => plain.push_str(word),
+        }
+        rest = &rest[consumed..];
+    }
+    parts.push(html! { (plain) });
+    html! { @for p in parts { (p) } }
+}
+
+fn mention(id: &str, profiles: &HashMap<PublicKey, Profile>) -> Option<Markup> {
+    if let Ok(pk) = PublicKey::from_bech32(id) {
+        return Some(
+            html! { a class="mention" href={ "/p/" (npub(&pk)) } { "@" (name(&pk, profiles)) } },
+        );
+    }
+    if let Ok(p) = Nip19Profile::from_bech32(id) {
+        return Some(
+            html! { a class="mention" href={ "/p/" (npub(&p.public_key)) } { "@" (name(&p.public_key, profiles)) } },
+        );
+    }
+    if id.starts_with("note1") || id.starts_with("nevent1") {
+        return Some(html! { a href={ "/e/" (id) } { "a post" } });
+    }
+    None
+}
+
+/// "example.com/a-long-pa…", as both apps show links.
+fn shorten_url(url: &str) -> String {
+    let bare = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_start_matches("www.");
+    if bare.chars().count() > 40 {
+        format!("{}…", bare.chars().take(38).collect::<String>())
+    } else {
+        bare.to_owned()
+    }
+}
+
+/// The ensō, desktop's brush circle: a 320° arc tapering inward toward its
+/// tail (crates/app-gpui/src/icons.rs, enso_glyph).
+pub fn enso(size: u32) -> Markup {
+    let mut d = String::new();
+    let (start, sweep, n) = (60f32.to_radians(), 320f32.to_radians(), 80);
+    for i in 0..=n {
+        let t = i as f32 / n as f32;
+        let a = start + sweep * t;
+        let r = 9.2 - 1.1 * t;
+        let (x, y) = (12.0 + r * a.cos(), 12.0 + r * a.sin());
+        d.push_str(&format!("{}{x:.2} {y:.2}", if i == 0 { "M" } else { "L" }));
+    }
+    html! {
+        svg class="enso" width=(size) height=(size) viewBox="0 0 24 24" aria-hidden="true" {
+            path d=(d) {}
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,6 +290,21 @@ mod tests {
             full_time(Timestamp::from(1_709_251_200 + 14 * 3_600 + 5 * 60)),
             "1 Mar 2024, 14:05 UTC"
         );
+    }
+
+    #[test]
+    fn links_in_posts() {
+        let none = HashMap::new();
+        let html = content("see https://example.com/x. and nostr:npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m <b>", &none).into_string();
+        assert!(
+            html.contains(r#"<a href="https://example.com/x" target="_blank""#),
+            "{html}"
+        );
+        assert!(html.contains(">example.com/x</a>. and "), "{html}");
+        assert!(html.contains(r#"class="mention" href="/p/npub1sg6plzptd64u62a878hep2kev88swjh3tw00gjsfl8f237lmu63q0uf63m""#), "{html}");
+        assert!(html.ends_with(" &lt;b&gt;"), "text stays escaped: {html}");
+        // Not at a word's start: left as text.
+        assert_eq!(content("xhttps://a.b", &none).into_string(), "xhttps://a.b");
     }
 
     #[test]

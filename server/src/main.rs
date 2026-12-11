@@ -65,6 +65,7 @@ fn main() {
     let router = Router::new()
         .route("/", get(pages::home::page))
         .route("/e/{id}", get(pages::thread::page))
+        .route("/e/{id}/replies", get(pages::thread::replies_fragment))
         .route("/login", get(pages::login::page).post(pages::login::bunker))
         .route("/login/connect", post(pages::login::nostrconnect))
         .route("/login/wait", get(pages::login::wait))

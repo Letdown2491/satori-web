@@ -109,8 +109,12 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 80px; }
     .sidebar nav a:hover { background: var(--panel); color: var(--ink); }
     .sidebar nav a[aria-current="page"] { color: var(--ink); }
     .sidebar .new-post { margin-top: auto; text-align: center; }
+    /* The header and the page are one column, edge to edge. */
+    .topbar { max-width: 640px; box-sizing: border-box; border-right: 1px solid var(--hairline); }
     main { margin: 0; padding: 0 0 32px; max-width: 640px; border-right: 1px solid var(--hairline); min-height: 100vh; }
 }
+/* A first paragraph's margin stays inside the page instead of pushing it down. */
+main { display: flow-root; }
 
 /* --- Your menu (D143): your avatar opens it. <details>, so it works
    without JavaScript. --- */
@@ -129,6 +133,8 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 80px; }
 .menu a:hover, .menu button:hover { background: var(--washi); color: var(--ink); }
 .menu hr { border: 0; border-top: 1px solid var(--hairline); margin: 4px 0; }
 .menu form { margin: 0; }
+/* On phones the header holds only your avatar (design.md, Home, D143). */
+.topbar .you-name { display: none; }
 .you-name { font-weight: 600; font-size: calc(var(--body) * 0.94); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 
 /* --- Avatars --- */
@@ -157,6 +163,41 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 80px; }
 .post .actions button:hover, .post .actions a:hover { color: var(--ink); background: var(--panel); }
 .post .actions .on { color: var(--vermilion); }
 .post .actions .icon { width: 18px; height: 18px; }
+
+.post .content a { color: var(--vermilion); text-decoration: none; }
+.post .content a:hover { text-decoration: underline; }
+.post .content .mention { font-weight: 500; }
+
+/* Long posts (design.md, Long posts): about 12 lines, then a fade into
+   "Show more", which opens the post in place. A checkbox, so it works
+   without JavaScript. */
+.fold .content { max-height: calc(12 * 1.45em); overflow: hidden;
+    mask-image: linear-gradient(to bottom, #000 70%, transparent); }
+.fold-more { display: inline-block; margin-top: 4px; color: var(--vermilion); cursor: pointer;
+    font-size: calc(var(--body) * 0.88); font-weight: 500; }
+.fold-toggle:checked ~ .content { max-height: none; mask-image: none; }
+.fold-toggle:checked ~ .fold-more { display: none; }
+.fold-toggle:focus-visible ~ .fold-more { outline: 2px solid var(--vermilion); outline-offset: 2px; border-radius: 4px; }
+
+/* --- Home (design.md, Home) --- */
+.more { padding: 20px 16px; text-align: center; }
+.more a { color: var(--muted); }
+.caught-up { padding: 40px 16px 56px; text-align: center; color: var(--muted); }
+.caught-up .enso { display: block; margin: 0 auto 8px; }
+.caught-up p { margin: 0; }
+.enso path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+
+/* --- Threads (design.md, Threads) --- */
+.thread .earlier summary { padding: 10px 16px; color: var(--muted); cursor: pointer; border-bottom: 1px solid var(--hairline);
+    font-size: calc(var(--body) * 0.88); list-style: none; }
+.thread .earlier summary::-webkit-details-marker { display: none; }
+.thread .earlier[open] summary { display: none; }
+.thread #opened .post { border-bottom-width: 1px; }
+.state.quiet { padding: 10px 16px; font-size: calc(var(--body) * 0.88); text-align: left; }
+.notice .detail { color: var(--muted); font-size: calc(var(--body) * 0.88); margin: 2px 0 8px; }
+.notice p { margin: 0; }
+a.button { display: inline-block; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--hairline);
+    color: var(--ink); text-decoration: none; background: var(--washi); }
 
 /* --- States (design.md, States, dialogs and messages) --- */
 .state { padding: 32px 16px; color: var(--muted); text-align: center; }
