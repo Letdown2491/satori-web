@@ -20,9 +20,8 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::html;
 use satori_core::browser_signer::{BrowserOp, BrowserRequest, BrowserSigner};
-use satori_core::manager::{ConnectRx, PublishEvent, PublishRx};
+use satori_core::manager::{ConnectRx, PublishEvent, PublishRx, ScheduleEvent};
 use tokio::sync::{Mutex, mpsc};
 
 use crate::pages::login;
@@ -55,12 +54,23 @@ pub enum Flow {
     /// Publishing: following, muting, posting. The action says how its
     /// result looks.
     Publish(PublishRx, Render),
+    /// A post signed now and kept until its time.
+    Schedule(mpsc::UnboundedReceiver<ScheduleEvent>, Render),
 }
 
 /// How a publishing action ends, for its page to show.
 pub enum Outcome {
     /// Signed and held for the undo window; nothing is sent until it ends.
-    Held,
+    /// The channel says how it ends.
+    Held {
+        token: u64,
+        hold_secs: u64,
+        rx: PublishRx,
+    },
+    /// Signed and kept until `at` (Unix seconds).
+    Scheduled {
+        at: u64,
+    },
     /// Sent, or there was nothing to change.
     Done,
     Failed(String),
@@ -74,6 +84,15 @@ pub type Render = Box<dyn FnOnce(&App, Outcome) -> Response + Send + Sync>;
 /// Start a publishing action and wait for it, carrying signer requests.
 pub async fn publish(app: &App, rx: PublishRx, render: Render) -> Response {
     drive(app, Flow::Publish(rx, render)).await
+}
+
+/// Start scheduling a post and wait for it, carrying signer requests.
+pub async fn schedule(
+    app: &App,
+    rx: mpsc::UnboundedReceiver<ScheduleEvent>,
+    render: Render,
+) -> Response {
+    drive(app, Flow::Schedule(rx, render)).await
 }
 
 impl Hub {
@@ -109,6 +128,11 @@ pub enum Step {
     Done(Response),
     /// A publishing action finished; its page renders the outcome.
     Ended(Outcome),
+    /// A post is in its undo window; its channel goes to the page.
+    Held {
+        token: u64,
+        hold_secs: u64,
+    },
     /// A sign-in finished for this account.
     SignedIn(nostr::prelude::PublicKey),
     /// A sign-in now waits on the user (a code to scan, a page to open).
@@ -140,8 +164,15 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                 Some(Step::Done(res)) => return res,
                 Some(Step::Ended(outcome)) => {
                     drop(requests);
-                    let Flow::Publish(_, render) = flow else { unreachable!("only publishing ends") };
+                    let (Flow::Publish(_, render) | Flow::Schedule(_, render)) = flow else {
+                        unreachable!("only publishing ends")
+                    };
                     return render(app, outcome);
+                }
+                Some(Step::Held { token, hold_secs }) => {
+                    drop(requests);
+                    let Flow::Publish(rx, render) = flow else { unreachable!("only posts are held") };
+                    return render(app, Outcome::Held { token, hold_secs, rx });
                 }
                 Some(Step::SignedIn(pk)) => {
                     drop(requests);
@@ -163,7 +194,7 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                         *app.signer.waiting_login.lock().await = Some(login::Waiting { rx, uri: None, auth_url: None });
                         login::still_waiting()
                     }
-                    Flow::Publish(_, render) => render(app, Outcome::Slow),
+                    Flow::Publish(_, render) | Flow::Schedule(_, render) => render(app, Outcome::Slow),
                 };
             }
         }
@@ -175,13 +206,24 @@ pub async fn step(flow: &mut Flow) -> Option<Step> {
     match flow {
         Flow::Connect(rx, _) => login::connect_step(rx.recv().await),
         Flow::Publish(rx, _) => match rx.recv().await {
-            Some(PublishEvent::Held { .. }) => Some(Step::Ended(Outcome::Held)),
+            Some(PublishEvent::Held {
+                token, hold_secs, ..
+            }) => Some(Step::Held { token, hold_secs }),
             Some(PublishEvent::Committed { .. }) => Some(Step::Ended(Outcome::Done)),
             Some(PublishEvent::Failed { error, .. }) => Some(Step::Ended(Outcome::Failed(error))),
             Some(PublishEvent::Undone { .. }) => Some(Step::Ended(Outcome::Undone)),
             Some(_) => None,
             // The action ended without publishing: nothing needed changing.
             None => Some(Step::Ended(Outcome::Done)),
+        },
+        Flow::Schedule(rx, _) => match rx.recv().await {
+            Some(ScheduleEvent::Scheduled { scheduled_at, .. }) => {
+                Some(Step::Ended(Outcome::Scheduled { at: scheduled_at }))
+            }
+            Some(ScheduleEvent::Failed { error }) => Some(Step::Ended(Outcome::Failed(error))),
+            None => Some(Step::Ended(Outcome::Failed(
+                "Scheduling stopped before it finished.".into(),
+            ))),
         },
     }
 }
@@ -297,10 +339,4 @@ pub fn no_swap() -> Response {
     res.headers_mut()
         .insert("H-Reswap", HeaderValue::from_static("none"));
     res
-}
-
-/// Cancel a post still in its undo window: nothing has been sent yet.
-pub async fn undo(State(app): State<Shared>, Path(token): Path<u64>) -> Response {
-    app.core.undo(token);
-    shell::fragment(html! { p class="notice" role="status" { "Undone. Nothing was sent." } })
 }

@@ -1,9 +1,11 @@
 //! What every request shares.
 
+use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use satori_core::manager::Core;
+use satori_core::manager::{Core, PublishRx};
 
 use crate::auth::{Owner, Sessions};
 use crate::signer::Hub;
@@ -19,6 +21,15 @@ pub struct App {
     /// A message for the next page, after an action that reloads it (one
     /// person uses the server, so one slot is enough).
     pub flash: Mutex<Option<Flash>>,
+    /// Posts in their undo window, by the core's token: each channel says
+    /// how its post ends, for the status line and for Undo.
+    pub held: Mutex<HashMap<u64, Held>>,
+}
+
+pub struct Held {
+    pub rx: PublishRx,
+    /// When the core sends it if nobody undoes it.
+    pub sends_at: Instant,
 }
 
 pub enum Flash {

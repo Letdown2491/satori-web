@@ -61,6 +61,7 @@ fn main() {
         signer: signer::Hub::default(),
         bootstrapped: AtomicBool::new(false),
         flash: Default::default(),
+        held: Default::default(),
     });
 
     let router = Router::new()
@@ -78,7 +79,15 @@ fn main() {
         .route("/login/nip07", post(pages::login::nip07))
         .route("/login/nip07/verify", post(pages::login::nip07_verify))
         .route("/logout", post(pages::login::logout))
-        .route("/undo/{token}", post(signer::undo))
+        .route("/new", get(pages::compose::page))
+        .route("/post", post(pages::compose::submit))
+        .route("/post/{token}", get(pages::compose::status))
+        .route("/undo/{token}", post(pages::compose::undo))
+        .route("/compose/suggest", get(pages::compose::suggest))
+        .route(
+            "/scheduled/{token}/cancel",
+            post(pages::compose::cancel_scheduled),
+        )
         .route("/signer/next", get(signer::next))
         .route("/signer/{id}", post(signer::answer))
         .route("/img", get(render::img))

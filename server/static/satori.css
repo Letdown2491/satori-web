@@ -224,6 +224,36 @@ a.button { display: inline-block; padding: 6px 12px; border-radius: 8px; border:
 .more-menu .menu { right: 0; left: auto; top: 42px; }
 .menu form { margin: 0; }
 
+/* --- Composer --- */
+.compose { padding: 12px 16px; display: flex; flex-direction: column; gap: 12px; }
+.compose textarea { min-height: 9em; line-height: 1.45; }
+.compose-field { position: relative; }
+.compose-actions { display: flex; justify-content: flex-end; }
+.compose-context { border-bottom: 1px solid var(--hairline); }
+.compose-context.quoted { border: 1px solid var(--hairline); border-radius: 8px; overflow: hidden; }
+.compose-context .post { border-bottom: 0; }
+.schedule summary { cursor: pointer; color: var(--muted); font-size: calc(var(--body) * 0.88); width: fit-content; }
+.schedule-fields { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.schedule-fields input { width: 5.5em; }
+.schedule-fields select { width: auto; }
+#compose-status { margin: 0 16px 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#compose-status:empty { display: none; }
+#compose-status form { margin: 0; }
+/* Completion: people for @, emoji for : (helm.js h-combobox). It floats
+   over the form below the field, so the page doesn't jump as you type. */
+.suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 20; list-style: none; margin: 0;
+    padding: 4px; background: var(--panel); border: 1px solid var(--hairline); border-radius: 8px;
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.2); max-height: 18em; overflow-y: auto; }
+.suggest:empty { display: none; }
+.suggest li { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+.suggest li:hover, .suggest li.h-active { background: var(--washi); }
+.suggest-emoji { font-size: 20px; width: 32px; text-align: center; }
+.scheduled { border-top: 1px solid var(--hairline); }
+.scheduled-post { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--hairline); }
+.scheduled-post form { margin: 0; flex: none; }
+.scheduled-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.scheduled-when { margin: 4px 0 0; color: var(--muted); font-size: calc(var(--body) * 0.88); }
+
 /* --- States (design.md, States, dialogs and messages) --- */
 .state { padding: 32px 16px; color: var(--muted); text-align: center; }
 .notice { margin: 12px 16px; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--hairline); }

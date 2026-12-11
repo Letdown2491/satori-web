@@ -193,7 +193,7 @@ pub async fn wait(State(app): State<Shared>) -> Response {
                     if auth_url.is_some() { w.auth_url = auth_url; }
                 }
                 // A sign-in never publishes.
-                Some(Step::Ended(_)) | None => {}
+                Some(Step::Ended(_) | Step::Held { .. }) | None => {}
             },
             _ = &mut stop => break,
         }

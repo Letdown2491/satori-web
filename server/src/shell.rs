@@ -17,6 +17,7 @@ use crate::state::{App, Flash};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Nav {
     Home,
+    NewPost,
     Notifications,
     None,
 }
@@ -164,7 +165,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                             a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
                             a href="/notifications" aria-current=[current(Nav::Notifications)] { (icon(Icon::Bell)) "Notifications" }
                         }
-                        a class="button primary new-post" href="/new" { "New post" }
+                        a class="button primary new-post" href="/new" aria-current=[current(Nav::NewPost)] { "New post" }
                     }
                     div {
                         header class="topbar" {
@@ -184,7 +185,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                 }
                 nav class="tabs" aria-label="Main" {
                     a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
-                    a class="new-post" href="/new" { (icon(Icon::Plus)) "New post" }
+                    a class="new-post" href="/new" aria-current=[current(Nav::NewPost)] { (icon(Icon::Plus)) "New post" }
                     a href="/notifications" aria-current=[current(Nav::Notifications)] { (icon(Icon::Bell)) "Notifications" }
                 }
                 @if app.signer.in_browser() {
