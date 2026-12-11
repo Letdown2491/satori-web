@@ -24,6 +24,9 @@ pub struct App {
     /// Posts in their undo window, by the core's token: each channel says
     /// how its post ends, for the status line and for Undo.
     pub held: Mutex<HashMap<u64, Held>>,
+    /// Reposts in their undo window, by the post they repost: the post
+    /// reads as reposted, and Undo repost cancels the hold.
+    pub held_reposts: Mutex<HashMap<nostr::prelude::EventId, u64>>,
 }
 
 pub struct Held {

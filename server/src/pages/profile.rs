@@ -14,6 +14,7 @@ use nostr::prelude::*;
 use satori_core::manager::Profile;
 use serde::Deserialize;
 
+use crate::pages::actions::Mine;
 use crate::pages::post::{self, Place};
 use crate::render;
 use crate::shell::{self, Nav};
@@ -192,6 +193,7 @@ async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
         named.insert(pk, p.clone());
     }
     let muted = app.core.is_muted(&pk);
+    let mine = Mine::now(app);
     html! {
         @if late && profile.is_some() {
             (header(app, pk, profile.as_ref(), &named, muted, true))
@@ -200,7 +202,7 @@ async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
             @if !pinned.notes.is_empty() {
                 section class="pinned" aria-label="Pinned posts" {
                     h2 class="section-label" { "Pinned" }
-                    @for ev in &pinned.notes { (post::card(ev, &g.profiles, Place::Feed)) }
+                    @for ev in &pinned.notes { (post::card(ev, &g.profiles, Place::Feed, Some(&mine))) }
                 }
             }
             section class="feed" aria-label="Posts" {
@@ -218,7 +220,7 @@ async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
                 } @else if g.notes.is_empty() {
                     p class="state" { "No posts yet." }
                 } @else {
-                    (post::list(&g, |until| format!("{link}?until={until}")))
+                    (post::list(&g, &mine, |until| format!("{link}?until={until}")))
                 }
             }
         }
@@ -240,6 +242,7 @@ async fn older(
     if g.has_more.is_none() && g.failed.is_none() {
         g.failed = Some("The relays didn't answer in time.".into());
     }
+    let mine = Mine::now(app);
     let list = html! {
         @if let Some(e) = &g.failed {
             div class="notice error" role="alert" id="more" {
@@ -248,7 +251,7 @@ async fn older(
                 a class="button" href={ (link) "?until=" (until) "&seen=" (seen.unwrap_or("")) } { "Retry" }
             }
         } @else {
-            (post::list(&g, |u| format!("{link}?until={u}")))
+            (post::list(&g, &mine, |u| format!("{link}?until={u}")))
         }
     };
     let mut res = if fragment {

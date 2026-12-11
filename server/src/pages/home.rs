@@ -15,6 +15,7 @@ use axum::response::Response;
 use maud::html;
 use serde::Deserialize;
 
+use crate::pages::actions::Mine;
 use crate::pages::post;
 use crate::shell::{self, Nav};
 use crate::state::{App, Shared};
@@ -59,6 +60,7 @@ pub async fn render(app: &App) -> Response {
     };
     let mut g = post::gather(rx, DEADLINE).await;
     post::fill_profiles(&app.core, &mut g).await;
+    let mine = Mine::now(app);
     let body = html! {
         h1 class="visually-hidden" { "Home" }
         @if let Some(e) = &g.failed {
@@ -71,7 +73,7 @@ pub async fn render(app: &App) -> Response {
         @if g.notes.is_empty() && g.failed.is_none() {
             p class="state" { "No posts yet. Follow people to see their posts here." }
         } @else {
-            div class="feed" { (post::list(&g, |until| format!("/?until={until}"))) }
+            div class="feed" { (post::list(&g, &mine, |until| format!("/?until={until}"))) }
         }
     };
     shell::page(app, "Home", Nav::Home, body)
@@ -88,6 +90,7 @@ async fn older(app: &App, until: u64, seen: Option<&str>, fragment: bool) -> Res
         // No answer in time: offer the same page again rather than an end.
         g.failed = Some("The relays didn't answer in time.".into());
     }
+    let mine = Mine::now(app);
     let list = html! {
         @if let Some(e) = &g.failed {
             div class="notice error" role="alert" id="more" {
@@ -96,7 +99,7 @@ async fn older(app: &App, until: u64, seen: Option<&str>, fragment: bool) -> Res
                 a class="button" href={ "/?until=" (until) "&seen=" (seen.unwrap_or("")) } { "Retry" }
             }
         } @else {
-            (post::list(&g, |until| format!("/?until={until}")))
+            (post::list(&g, &mine, |until| format!("/?until={until}")))
         }
     };
     let mut res = if fragment {

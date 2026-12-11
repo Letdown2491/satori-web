@@ -10,6 +10,7 @@ use std::time::Duration;
 use satori_core::manager::{FeedEvent, FeedRx, Profile};
 use tokio::time::Instant;
 
+use crate::pages::actions::{self, Mine};
 use crate::render;
 
 /// What a feed or thread gathered: posts and the profiles to name them.
@@ -44,7 +45,14 @@ pub enum Place {
 const LONG_CHARS: usize = 700;
 const LONG_LINES: usize = 12;
 
-pub fn card(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) -> Markup {
+/// A post. With `mine` it carries its buttons and, on your own posts, the
+/// ⋮ menu; without, it's a quiet preview (the composer's context).
+pub fn card(
+    ev: &Event,
+    profiles: &HashMap<PublicKey, Profile>,
+    place: Place,
+    mine: Option<&Mine>,
+) -> Markup {
     // A repost shows the post it carries, once its signature checks out.
     let (shown, reposter) = match ev.kind {
         Kind::Repost => match Event::from_json(&ev.content) {
@@ -62,7 +70,7 @@ pub fn card(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) ->
             || shown.content.lines().count() > LONG_LINES);
     let fold_id = format!("more-{}", &shown.id.to_hex()[..12]);
     html! {
-        article class={ "post" @if opened { " opened" } } {
+        article class={ "post" @if opened { " opened" } } id=(actions::post_dom_id(&shown.id)) {
             a href=(profile_link) aria-hidden="true" tabindex="-1" {
                 (render::avatar(Some(&author), profiles.get(&author), ""))
             }
@@ -80,6 +88,7 @@ pub fn card(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) ->
                     } @else {
                         a class="time" href=(link) title=(render::full_time(shown.created_at)) { (render::age(shown.created_at)) }
                     }
+                    @if let Some(m) = mine { (actions::post_menu(&shown, m)) }
                 }
                 @if long {
                     // A checkbox and its label: works without JavaScript.
@@ -91,6 +100,7 @@ pub fn card(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) ->
                 } @else {
                     div class="content" { (render::content(&shown.content, profiles)) }
                 }
+                @if let Some(m) = mine { (actions::bar(&shown, m)) }
             }
         }
     }
@@ -132,7 +142,7 @@ fn replying_to(ev: &Event, profiles: &HashMap<PublicKey, Profile>) -> Markup {
 /// A feed's posts, then what comes after them: the next page, which loads
 /// by itself as it nears the screen (a plain link without JavaScript), or
 /// the ensō at the end of history. `older` makes the next page's address.
-pub fn list(g: &Gathered, older: impl Fn(u64) -> String) -> Markup {
+pub fn list(g: &Gathered, mine: &Mine, older: impl Fn(u64) -> String) -> Markup {
     let oldest = g.notes.last().map(|e| e.created_at.as_secs());
     let next = oldest.map(|until| {
         // `until` includes its own second, so the posts this page ends on
@@ -146,7 +156,7 @@ pub fn list(g: &Gathered, older: impl Fn(u64) -> String) -> Markup {
         format!("{}&seen={}", older(until), seen.join(","))
     });
     html! {
-        @for ev in &g.notes { (card(ev, &g.profiles, Place::Feed)) }
+        @for ev in &g.notes { (card(ev, &g.profiles, Place::Feed, Some(mine))) }
         @match (g.has_more, next) {
             (Some(false), _) | (_, None) => (caught_up()),
             (_, Some(next)) => {
@@ -318,8 +328,12 @@ mod tests {
             has_more: Some(true),
             ..Default::default()
         };
-        let html = list(&page, |u| format!("/?until={u}")).into_string();
+        let html = list(&page, &Mine::empty(), |u| format!("/?until={u}")).into_string();
+        // The next page's address is on the sentinel after the posts.
         let next = html
+            .split("id=\"more\"")
+            .nth(1)
+            .unwrap()
             .split("h-get=\"")
             .nth(1)
             .unwrap()
@@ -354,7 +368,7 @@ mod tests {
             has_more: Some(false),
             ..Default::default()
         };
-        let html = list(&last, |u| format!("/?until={u}")).into_string();
+        let html = list(&last, &Mine::empty(), |u| format!("/?until={u}")).into_string();
         assert!(
             html.contains("Caught up.") && !html.contains("id=\"more\""),
             "{html}"

@@ -14,6 +14,7 @@ use nostr::prelude::*;
 use serde::Deserialize;
 use tokio::time::Instant;
 
+use crate::pages::actions::Mine;
 use crate::pages::post::{self, Gathered, Place};
 use crate::shell::{self, Nav};
 use crate::state::{App, Shared};
@@ -64,6 +65,7 @@ pub async fn page(
 
     let earlier = &g.ancestors;
     let link = post::note_id(&id);
+    let mine = Mine::now(&app);
     let body = html! {
         h1 class="visually-hidden" { "Thread" }
         div class="thread" {
@@ -73,15 +75,15 @@ pub async fn page(
             @if earlier.len() > 2 {
                 details class="earlier" {
                     summary { (earlier.len() - 1) " earlier posts" }
-                    @for ev in &earlier[..earlier.len() - 1] { (post::card(ev, &g.profiles, Place::Thread)) }
+                    @for ev in &earlier[..earlier.len() - 1] { (post::card(ev, &g.profiles, Place::Thread, Some(&mine))) }
                 }
-                (post::card(&earlier[earlier.len() - 1], &g.profiles, Place::Thread))
+                (post::card(&earlier[earlier.len() - 1], &g.profiles, Place::Thread, Some(&mine)))
             } @else {
-                @for ev in earlier { (post::card(ev, &g.profiles, Place::Thread)) }
+                @for ev in earlier { (post::card(ev, &g.profiles, Place::Thread, Some(&mine))) }
             }
             @match &opened {
                 Some(o) => {
-                    div id="opened" { (post::card(o, &g.profiles, Place::Opened)) }
+                    div id="opened" { (post::card(o, &g.profiles, Place::Opened, Some(&mine))) }
                     @match &replies {
                         Some(list) => (list),
                         None => {
@@ -115,6 +117,7 @@ async fn replies(app: &App, id: EventId) -> Markup {
     g.notes.retain(|e| e.id != id);
     g.notes.sort_by_key(|e| e.created_at);
     post::fill_profiles(&app.core, &mut g).await;
+    let mine = Mine::now(app);
     html! {
         section id="replies" aria-label="Replies" {
             @if let Some(e) = &g.failed {
@@ -133,7 +136,7 @@ async fn replies(app: &App, id: EventId) -> Markup {
             } @else if g.notes.is_empty() {
                 p class="state" { "No replies yet." }
             }
-            @for ev in &g.notes { (post::card(ev, &g.profiles, Place::Thread)) }
+            @for ev in &g.notes { (post::card(ev, &g.profiles, Place::Thread, Some(&mine))) }
         }
     }
 }

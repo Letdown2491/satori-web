@@ -52,14 +52,14 @@ pub async fn page(State(app): State<Shared>, Query(q): Query<ComposeQuery>) -> R
     }
     // The quoted post shows under the text, as it will read when posted.
     let quoted = quote.as_ref().map(|ev| {
-        html! { div class="compose-context quoted" aria-label="Quoting" { (post::card(ev, &profiles, Place::Thread)) } }
+        html! { div class="compose-context quoted" aria-label="Quoting" { (post::card(ev, &profiles, Place::Thread, None)) } }
     });
     let body = html! {
         @if missing {
             p class="notice error" role="alert" { "Couldn't find that post. It may have been deleted, or no relay has it." }
         }
         @if let Some(ev) = &reply {
-            div class="compose-context" { (post::card(ev, &profiles, Place::Thread)) }
+            div class="compose-context" { (post::card(ev, &profiles, Place::Thread, None)) }
         }
         (form(reply.as_ref(), quote.as_ref(), quoted, None))
         // Scheduled posts belong to a new post; a reply stays on its post.
@@ -73,7 +73,7 @@ pub async fn page(State(app): State<Shared>, Query(q): Query<ComposeQuery>) -> R
     shell::page(&app, title, nav, body)
 }
 
-async fn find(app: &App, id: Option<&str>) -> Option<Event> {
+pub async fn find(app: &App, id: Option<&str>) -> Option<Event> {
     let id = post::parse_event_id(id?)?;
     let mut rx = app.core.note_by_id(id);
     tokio::time::timeout(FIND_POST, rx.recv())
@@ -262,7 +262,7 @@ fn mentioned(content: &str) -> Vec<PublicKey> {
 }
 
 /// Where a post is, as the status line under the form says it.
-enum Status {
+pub enum Status {
     Held(u64, u64),
     Posted,
     Failed(String),
@@ -272,46 +272,99 @@ enum Status {
     Problem(String),
 }
 
-fn status_line(s: &Status) -> Markup {
+/// Where a held post's status shows: under the composer, or as the
+/// toast for an action on a post (a repost).
+#[derive(Clone, Copy, PartialEq, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum At {
+    #[default]
+    Compose,
+    Toast,
+}
+
+#[derive(Deserialize, Default)]
+pub struct AtQuery {
+    #[serde(default, rename = "in")]
+    at: At,
+}
+
+pub fn status_line(s: &Status) -> Markup {
+    status_at(s, At::Compose)
+}
+
+pub fn status_at(s: &Status, at: At) -> Markup {
+    let (id, target, query, sending, sent) = match at {
+        At::Compose => (
+            "compose-status",
+            "#compose-status",
+            "",
+            "Posting in ",
+            "Posted.",
+        ),
+        At::Toast => ("toast", "#toast", "?in=toast", "Reposting in ", "Reposted."),
+    };
+    // A toast's last word clears itself after a moment.
+    let clears = at == At::Toast;
+    let base = if at == At::Toast {
+        "toast note-toast"
+    } else {
+        "notice"
+    };
     match s {
         Status::Held(token, secs) => html! {
-            // Checks back each second until the post goes out.
-            div id="compose-status" class="notice" role="status"
-                h-get={ "/post/" (token) } h-trigger="every 1s" h-target="#compose-status" h-swap="outer" {
+            // Checks back each second until it goes out.
+            div id=(id) class=(base) role="status"
+                h-get={ "/post/" (token) (query) } h-trigger="every 1s" h-target=(target) h-swap="outer" {
                 @if *secs == 0 {
                     "Sending…"
                 } @else {
-                    "Posting in " (secs) @if *secs == 1 { " second." } @else { " seconds." }
-                    form method="post" action={ "/undo/" (token) } h-target="#compose-status" h-swap="outer" {
+                    (sending) (secs) @if *secs == 1 { " second." } @else { " seconds." }
+                    form method="post" action={ "/undo/" (token) (query) } h-target=(target) h-swap="outer" {
                         button class="quiet" { "Undo" }
                     }
                 }
-                noscript { " " a href={ "/post/" (token) } { "Check" } }
+                noscript { " " a href={ "/post/" (token) (query) } { "Check" } }
             }
         },
-        Status::Posted => {
-            html! { div id="compose-status" class="notice ok" role="status" { "Posted." } }
-        }
-        Status::Failed(e) => html! {
-            div id="compose-status" class="notice error" role="alert" {
-                "That didn't go through. " (e) " Satori keeps it and will try again."
+        _ => {
+            let (tone, role, text) = match s {
+                Status::Posted => ("ok", "status", sent.to_string()),
+                Status::Failed(e) => (
+                    "error",
+                    "alert",
+                    format!("That didn't go through. {e} Satori keeps it and will try again."),
+                ),
+                Status::Undone => ("", "status", "Undone. Nothing was sent.".to_string()),
+                Status::TooLate => (
+                    "",
+                    "status",
+                    "Too late to undo: it was already sent.".to_string(),
+                ),
+                Status::Scheduled(t) => (
+                    "ok",
+                    "status",
+                    format!("Scheduled. It goes out {}.", until(*t)),
+                ),
+                Status::Problem(m) => ("error", "alert", m.clone()),
+                Status::Held(..) => unreachable!(),
+            };
+            html! {
+                @if clears {
+                    div id=(id) class={ (base) " " (tone) } role=(role)
+                        h-get="/toast" h-trigger="load delay:4s" h-target="#toast" h-swap="outer" { (text) }
+                } @else {
+                    div id=(id) class={ (base) " " (tone) } role=(role) { (text) }
+                }
             }
-        },
-        Status::Undone => {
-            html! { div id="compose-status" class="notice" role="status" { "Undone. Nothing was sent." } }
-        }
-        Status::TooLate => {
-            html! { div id="compose-status" class="notice" role="status" { "Too late to undo: it was already posted." } }
-        }
-        Status::Scheduled(at) => html! {
-            div id="compose-status" class="notice ok" role="status" {
-                "Scheduled. It goes out " (until(*at)) "."
-            }
-        },
-        Status::Problem(m) => {
-            html! { div id="compose-status" class="notice error" role="alert" { (m) } }
         }
     }
+}
+
+/// An empty toast: what a finished toast clears itself to.
+pub async fn toast_clear() -> Response {
+    shell::fragment(
+        html! { div id="toast" class="toast note-toast" role="status" aria-live="polite" {} },
+    )
 }
 
 /// The answer to a post or a status check: the status line for helm.js,
@@ -328,10 +381,34 @@ fn answer(app: &App, helm: bool, status: Status) -> Response {
     shell::page(app, "New post", Nav::NewPost, body)
 }
 
+/// `answer`, for either place a held post shows. Without JavaScript a
+/// toast's news goes to the top of the home page.
+fn answer_at(app: &App, helm: bool, status: Status, at: At) -> Response {
+    match (at, helm) {
+        (At::Compose, _) => answer(app, helm, status),
+        (At::Toast, true) => shell::fragment(status_at(&status, At::Toast)),
+        (At::Toast, false) => {
+            let flash = match &status {
+                Status::Held(..) => Flash::Ok("Reposting. It goes out in a few seconds.".into()),
+                Status::Posted => Flash::Ok("Reposted.".into()),
+                Status::Undone => Flash::Ok("Undone. Nothing was sent.".into()),
+                Status::TooLate => Flash::Ok("Too late to undo: it was already sent.".into()),
+                Status::Failed(e) | Status::Problem(e) => {
+                    Flash::Error(format!("That didn't go through. {e}"))
+                }
+                Status::Scheduled(_) => Flash::Ok("Scheduled.".into()),
+            };
+            app.flash(flash);
+            Redirect::to("/").into_response()
+        }
+    }
+}
+
 /// The status line's check: how the held post is doing.
 pub async fn status(
     State(app): State<Shared>,
     Path(token): Path<u64>,
+    Query(q): Query<AtQuery>,
     headers: HeaderMap,
 ) -> Response {
     let helm = shell::is_helm_request(&headers);
@@ -363,13 +440,17 @@ pub async fn status(
             },
         }
     };
-    answer(&app, helm, status)
+    if !matches!(status, Status::Held(..)) {
+        app.held_reposts.lock().unwrap().retain(|_, t| *t != token);
+    }
+    answer_at(&app, helm, status, q.at)
 }
 
 /// Undo a post in its window, and say truthfully whether it was in time.
 pub async fn undo(
     State(app): State<Shared>,
     Path(token): Path<u64>,
+    Query(q): Query<AtQuery>,
     headers: HeaderMap,
 ) -> Response {
     let helm = shell::is_helm_request(&headers);
@@ -396,7 +477,10 @@ pub async fn undo(
             }
         },
     };
-    answer(&app, helm, status)
+    if !matches!(status, Status::Held(..)) {
+        app.held_reposts.lock().unwrap().retain(|_, t| *t != token);
+    }
+    answer_at(&app, helm, status, q.at)
 }
 
 fn scheduled_list(app: &App) -> Markup {

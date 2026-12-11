@@ -21,7 +21,8 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use satori_core::browser_signer::{BrowserOp, BrowserRequest, BrowserSigner};
-use satori_core::manager::{ConnectRx, PublishEvent, PublishRx, ScheduleEvent};
+use satori_core::manager::{ConnectRx, PublishEvent, PublishRx, ScheduleEvent, WalletResultRx};
+use satori_core::wallet::WalletEvent;
 use tokio::sync::{Mutex, mpsc};
 
 use crate::pages::login;
@@ -56,6 +57,8 @@ pub enum Flow {
     Publish(PublishRx, Render),
     /// A post signed now and kept until its time.
     Schedule(mpsc::UnboundedReceiver<ScheduleEvent>, Render),
+    /// A zap: its request is signed, then the wallet pays.
+    Zap(WalletResultRx, Render),
 }
 
 /// How a publishing action ends, for its page to show.
@@ -84,6 +87,11 @@ pub type Render = Box<dyn FnOnce(&App, Outcome) -> Response + Send + Sync>;
 /// Start a publishing action and wait for it, carrying signer requests.
 pub async fn publish(app: &App, rx: PublishRx, render: Render) -> Response {
     drive(app, Flow::Publish(rx, render)).await
+}
+
+/// Start a zap and wait for the wallet's answer, carrying signer requests.
+pub async fn zap(app: &App, rx: WalletResultRx, render: Render) -> Response {
+    drive(app, Flow::Zap(rx, render)).await
 }
 
 /// Start scheduling a post and wait for it, carrying signer requests.
@@ -164,7 +172,7 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                 Some(Step::Done(res)) => return res,
                 Some(Step::Ended(outcome)) => {
                     drop(requests);
-                    let (Flow::Publish(_, render) | Flow::Schedule(_, render)) = flow else {
+                    let (Flow::Publish(_, render) | Flow::Schedule(_, render) | Flow::Zap(_, render)) = flow else {
                         unreachable!("only publishing ends")
                     };
                     return render(app, outcome);
@@ -194,7 +202,9 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                         *app.signer.waiting_login.lock().await = Some(login::Waiting { rx, uri: None, auth_url: None });
                         login::still_waiting()
                     }
-                    Flow::Publish(_, render) | Flow::Schedule(_, render) => render(app, Outcome::Slow),
+                    Flow::Publish(_, render) | Flow::Schedule(_, render) | Flow::Zap(_, render) => {
+                        render(app, Outcome::Slow)
+                    }
                 };
             }
         }
@@ -215,6 +225,19 @@ pub async fn step(flow: &mut Flow) -> Option<Step> {
             Some(_) => None,
             // The action ended without publishing: nothing needed changing.
             None => Some(Step::Ended(Outcome::Done)),
+        },
+        Flow::Zap(rx, _) => match rx.recv().await {
+            Some(WalletEvent::ZapPaid { .. }) => Some(Step::Ended(Outcome::Done)),
+            Some(WalletEvent::ZapFailed { reason, .. }) => {
+                Some(Step::Ended(Outcome::Failed(reason)))
+            }
+            Some(WalletEvent::ZapUncertain { .. }) => Some(Step::Ended(Outcome::Failed(
+                "The wallet didn't say whether it paid. Check it before you try again.".into(),
+            ))),
+            Some(_) => None,
+            None => Some(Step::Ended(Outcome::Failed(
+                "The zap stopped before the wallet answered.".into(),
+            ))),
         },
         Flow::Schedule(rx, _) => match rx.recv().await {
             Some(ScheduleEvent::Scheduled { scheduled_at, .. }) => {

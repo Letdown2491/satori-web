@@ -194,6 +194,9 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                     div h-get="/signer/next" h-trigger="every 3s" h-swap="none" h-push-url="false" {}
                 }
                 (toasts())
+                // What an action on a post says afterwards: a repost's
+                // countdown and Undo, or why it didn't go through.
+                div id="toast" class="toast note-toast" role="status" aria-live="polite" {}
             }
         }
     };
@@ -207,6 +210,12 @@ pub enum Icon {
     Home,
     Bell,
     Plus,
+    Reply,
+    Heart,
+    Zap,
+    Repost,
+    Bookmark,
+    Dots,
 }
 
 pub fn icon(which: Icon) -> Markup {
@@ -214,6 +223,16 @@ pub fn icon(which: Icon) -> Markup {
         Icon::Home => "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
         Icon::Bell => "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
         Icon::Plus => "M12 5v14M5 12h14",
+        Icon::Reply => "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+        Icon::Heart => {
+            "M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+        }
+        Icon::Zap => "M13 2 3 14h9l-1 8 10-12h-9z",
+        Icon::Repost => {
+            "M17 1.5l4 4-4 4M3 11.5v-2a4 4 0 0 1 4-4h14M7 22.5l-4-4 4-4M21 12.5v2a4 4 0 0 1-4 4H3"
+        }
+        Icon::Bookmark => "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z",
+        Icon::Dots => "M12 5h.01M12 12h.01M12 19h.01",
     };
     html! { svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(path) {} } }
 }

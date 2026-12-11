@@ -1,0 +1,564 @@
+//! The buttons under a post (design.md, Buttons under posts; #8): reply,
+//! react, zap, repost, add to list, and Delete in the ⋮ menu of your own
+//! posts. Each is a plain form. With JavaScript, helm.js flips the button
+//! at once (`h-optimistic`) and the server answers with the bar redrawn
+//! from the core's state, which settles it: a failure puts it back and the
+//! toast says why. Without JavaScript the form lands on the post's page.
+//!
+//! The reaction and list menus load when they open, so a feed of forty
+//! posts doesn't carry forty copies of them.
+
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+use axum::extract::{Form, Path, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Redirect, Response};
+use maud::{Markup, html};
+use nostr::prelude::*;
+use satori_core::manager::BookmarkSet;
+use serde::Deserialize;
+
+use crate::pages::compose::{self, At, Status};
+use crate::pages::post::{self, note_id};
+use crate::shell::{self, Icon, Nav, icon};
+use crate::signer::{self, Outcome};
+use crate::state::{App, Flash, Held, Shared};
+
+/// The reactions, in desktop's order (its actions.rs REACTIONS, Android's
+/// set since D151).
+pub const REACTIONS: &[(&str, &str)] = &[
+    ("🧡", "orange heart"),
+    ("👍", "thumbs up"),
+    ("👎", "thumbs down"),
+    ("🤙", "call me"),
+    ("🚀", "rocket"),
+    ("🤗", "hug"),
+    ("😂", "laughing"),
+    ("😢", "crying"),
+    ("👨‍💻", "technologist"),
+    ("👀", "eyes"),
+    ("✅", "check mark"),
+    ("🤡", "clown"),
+    ("🐸", "frog"),
+    ("💀", "skull"),
+    ("⚡", "lightning"),
+    ("🙏", "folded hands"),
+    ("🍆", "eggplant"),
+];
+
+/// A tap on zap sends this much, as desktop's default does.
+const ZAP_SATS: u64 = 21;
+
+/// How long a list menu waits for the account's lists from the store.
+const LISTS_READ: Duration = Duration::from_secs(2);
+
+/// What you have done to posts, read once per page.
+pub struct Mine {
+    me: Option<PublicKey>,
+    reactions: HashMap<EventId, Vec<String>>,
+    reposted: HashSet<EventId>,
+    bookmarked: HashSet<EventId>,
+    zapped: HashSet<EventId>,
+    wallet: bool,
+}
+
+impl Mine {
+    pub fn now(app: &App) -> Self {
+        let core = &app.core;
+        let mut reposted = core.reposted_set();
+        reposted.extend(app.held_reposts.lock().unwrap().keys().copied());
+        Self {
+            me: core.pubkey(),
+            reactions: core.my_reactions(),
+            reposted,
+            bookmarked: core.bookmarked_set(),
+            zapped: core.zapped_set(),
+            wallet: matches!(
+                core.wallet().status(),
+                satori_core::wallet::Status::Ready(_)
+            ),
+        }
+    }
+
+    /// Nothing done to anything, for tests.
+    #[cfg(test)]
+    pub fn empty() -> Self {
+        Self {
+            me: None,
+            reactions: HashMap::new(),
+            reposted: HashSet::new(),
+            bookmarked: HashSet::new(),
+            zapped: HashSet::new(),
+            wallet: false,
+        }
+    }
+
+    pub fn wrote(&self, ev: &Event) -> bool {
+        self.me == Some(ev.pubkey)
+    }
+}
+
+/// A like as Android draws it: the heart, not an emoji.
+fn is_heart(content: &str) -> bool {
+    matches!(content, "+" | "❤" | "❤️")
+}
+
+fn key(id: &EventId) -> String {
+    id.to_hex()[..16].to_string()
+}
+
+/// The row of buttons under a post.
+pub fn bar(ev: &Event, mine: &Mine) -> Markup {
+    let k = key(&ev.id);
+    let note = note_id(&ev.id);
+    let base = format!("/e/{note}");
+    let target = format!("#act-{k}");
+    let shown = mine.reactions.get(&ev.id).and_then(|v| v.last());
+    let reposted = mine.reposted.contains(&ev.id);
+    let listed = mine.bookmarked.contains(&ev.id);
+    let zapped = mine.zapped.contains(&ev.id);
+    let react_label = match shown {
+        Some(c) if is_heart(c) => "Liked".to_string(),
+        Some(c) => format!("Reacted with {c}"),
+        None => "React".to_string(),
+    };
+    html! {
+        div class="actions" id={ "act-" (k) } {
+            a href={ "/new?reply=" (note) } aria-label="Reply" title="Reply" { (icon(Icon::Reply)) }
+
+            details class="act-menu" h-dismiss {
+                summary class=[shown.map(|_| "on")] aria-label=(react_label) title="React" {
+                    @match shown {
+                        Some(c) if !is_heart(c) => span class="glyph" aria-hidden="true" { (c) },
+                        _ => (icon(Icon::Heart)),
+                    }
+                }
+                div class="menu reactions" role="menu" id={ "react-" (k) }
+                    h-get={ (base) "/react" } h-trigger="intersect once" h-target={ "#react-" (k) } h-swap="outer" {
+                    a href={ (base) "/react" } { "Choose a reaction" }
+                }
+            }
+
+            @if mine.wallet {
+                form method="post" action={ (base) "/zap" } h-target=(target) h-swap="outer"
+                    h-optimistic="class:on" h-optimistic-target={ "#zap-" (k) } {
+                    button id={ "zap-" (k) } class=[zapped.then_some("on")]
+                        aria-label={ "Zap " (ZAP_SATS) " sats" } title={ "Zap " (ZAP_SATS) " sats" } { (icon(Icon::Zap)) }
+                }
+            } @else {
+                button type="button" class="off" disabled aria-label="Zap (no wallet connected)" title="Connect a wallet to zap" {
+                    (icon(Icon::Zap))
+                }
+            }
+
+            details class="act-menu" h-dismiss {
+                summary id={ "rp-" (k) } class=[reposted.then_some("on")]
+                    aria-label=(if reposted { "Reposted" } else { "Repost" }) title="Repost" {
+                    (icon(Icon::Repost))
+                }
+                div class="menu" role="menu" {
+                    form method="post" action={ (base) "/repost" } h-target=(target) h-swap="outer"
+                        h-optimistic="class:on" h-optimistic-target={ "#rp-" (k) } {
+                        button role="menuitem" { @if reposted { "Undo repost" } @else { "Repost" } }
+                    }
+                    a role="menuitem" href={ "/new?quote=" (note) } { "Quote" }
+                }
+            }
+
+            details class="act-menu" h-dismiss {
+                summary class=[listed.then_some("on")] aria-label=(if listed { "In a list" } else { "Add to list" }) title="Add to list" {
+                    (icon(Icon::Bookmark))
+                }
+                div class="menu" role="menu" id={ "lists-" (k) }
+                    h-get={ (base) "/lists" } h-trigger="intersect once" h-target={ "#lists-" (k) } h-swap="outer" {
+                    a href={ (base) "/lists" } { "Choose a list" }
+                }
+            }
+        }
+    }
+}
+
+/// The ⋮ menu at the end of a post's header. 0.8.0 has Delete, for your
+/// own posts; the rest of design.md's menu comes later.
+pub fn post_menu(ev: &Event, mine: &Mine) -> Markup {
+    if !mine.wrote(ev) {
+        return html! {};
+    }
+    let k = key(&ev.id);
+    html! {
+        details class="more-menu post-more" h-dismiss {
+            summary aria-label="More" { (icon(Icon::Dots)) }
+            div class="menu" role="menu" {
+                form method="post" action={ "/e/" (note_id(&ev.id)) "/delete" } h-target={ "#post-" (k) } h-swap="outer"
+                    h-confirm="Delete this post? Relays are asked to remove it, but some may keep a copy." {
+                    button role="menuitem" class="danger" { "Delete" }
+                }
+            }
+        }
+    }
+}
+
+/// The element id a post's card carries, for Delete to replace.
+pub fn post_dom_id(id: &EventId) -> String {
+    format!("post-{}", key(id))
+}
+
+// --- menus ---------------------------------------------------------------
+
+fn reactions_menu(ev: &Event, mine: &Mine) -> Markup {
+    let k = key(&ev.id);
+    let base = format!("/e/{}", note_id(&ev.id));
+    let sent = mine.reactions.get(&ev.id);
+    html! {
+        div class="menu reactions" role="menu" id={ "react-" (k) } {
+            @for (i, (glyph, name)) in REACTIONS.iter().enumerate() {
+                @let on = sent.is_some_and(|v| v.iter().any(|c| c == glyph));
+                form method="post" action={ (base) "/react" } h-target={ "#act-" (k) } h-swap="outer"
+                    h-optimistic="class:on" h-optimistic-target={ "#rx-" (k) "-" (i) } {
+                    input type="hidden" name="content" value=(glyph);
+                    button id={ "rx-" (k) "-" (i) } role="menuitemcheckbox" aria-checked=(on) class=[on.then_some("on")]
+                        aria-label=(if on { format!("Take back {name}") } else { name.to_string() }) title=(name) {
+                        (glyph)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn lists_menu(ev: &Event, mine: &Mine, sets: &[BookmarkSet]) -> Markup {
+    let k = key(&ev.id);
+    let base = format!("/e/{}", note_id(&ev.id));
+    let entry = |i: usize, d: &str, name: &str, on: bool| {
+        html! {
+            form method="post" action={ (base) "/list" } h-target={ "#act-" (k) } h-swap="outer"
+                h-optimistic="class:on" h-optimistic-target={ "#ls-" (k) "-" (i) } {
+                input type="hidden" name="d" value=(d);
+                button id={ "ls-" (k) "-" (i) } role="menuitemcheckbox" aria-checked=(on) class=[on.then_some("on")] {
+                    span class="check" aria-hidden="true" { @if on { "✓" } }
+                    (name)
+                }
+            }
+        }
+    };
+    html! {
+        div class="menu lists" role="menu" id={ "lists-" (k) } {
+            (entry(0, "", "Bookmarks", mine.bookmarked.contains(&ev.id)))
+            @for (i, set) in sets.iter().enumerate() {
+                (entry(i + 1, &set.d, &set.name, set.notes.contains(&ev.id)))
+            }
+        }
+    }
+}
+
+/// The account's bookmark sets, as the store has them.
+async fn sets(app: &App) -> Vec<BookmarkSet> {
+    let mut rx = app.core.bookmark_sets();
+    tokio::time::timeout(LISTS_READ, rx.recv())
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+/// A menu, as a piece for helm.js or a page without JavaScript.
+fn menu_answer(app: &App, headers: &HeaderMap, title: &str, ev: &Event, menu: Markup) -> Response {
+    if shell::is_fragment_request(headers) {
+        return shell::fragment(menu);
+    }
+    let profiles = HashMap::new();
+    let body = html! {
+        div class="compose-context" { (post::card(ev, &profiles, post::Place::Thread, None)) }
+        div class="menu-page" { (menu) }
+    };
+    shell::page(app, title, Nav::None, body)
+}
+
+async fn find(app: &App, id: &str) -> Option<Event> {
+    compose::find(app, Some(id)).await
+}
+
+fn gone() -> Response {
+    (
+        axum::http::StatusCode::NOT_FOUND,
+        "Couldn't find that post.",
+    )
+        .into_response()
+}
+
+pub async fn react_menu(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(ev) = find(&app, &id).await else {
+        return gone();
+    };
+    let menu = reactions_menu(&ev, &Mine::now(&app));
+    menu_answer(&app, &headers, "React", &ev, menu)
+}
+
+pub async fn lists_page(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(ev) = find(&app, &id).await else {
+        return gone();
+    };
+    let sets = sets(&app).await;
+    let menu = lists_menu(&ev, &Mine::now(&app), &sets);
+    menu_answer(&app, &headers, "Add to list", &ev, menu)
+}
+
+// --- actions -------------------------------------------------------------
+
+/// The answer to an action: the bar redrawn, with the toast saying
+/// anything more, or, without JavaScript, the post's page with a notice.
+fn settle(app: &App, helm: bool, ev: &Event, toast: Option<Status>) -> Response {
+    if !helm {
+        if let Some(s) = &toast {
+            let text = match s {
+                Status::Failed(e) => Flash::Error(format!("That didn't go through. {e}")),
+                Status::Problem(e) => Flash::Error(e.clone()),
+                Status::Held(..) => Flash::Ok("Reposting. It goes out in a few seconds.".into()),
+                Status::Undone => Flash::Ok("Undone. Nothing was sent.".into()),
+                _ => Flash::Ok("Done.".into()),
+            };
+            app.flash(text);
+        }
+        let url = format!("/e/{}", note_id(&ev.id));
+        return Redirect::to(&url).into_response();
+    }
+    let mine = Mine::now(app);
+    shell::fragment(html! {
+        (bar(ev, &mine))
+        @if let Some(s) = &toast { (oob(compose::status_at(s, At::Toast))) }
+    })
+}
+
+/// A toast sent beside the bar, replacing the page's toast.
+fn oob(toast: Markup) -> Markup {
+    // status_at's toast carries id="toast"; helm.js swaps it by that id.
+    let html =
+        toast
+            .into_string()
+            .replacen("<div id=\"toast\"", "<div h-oob=\"outer\" id=\"toast\"", 1);
+    maud::PreEscaped(html)
+}
+
+fn outcome_toast(outcome: Outcome) -> Option<Status> {
+    match outcome {
+        Outcome::Done | Outcome::Undone => None,
+        Outcome::Failed(e) => Some(Status::Problem(format!("That didn't go through. {e}"))),
+        Outcome::Slow => Some(Status::Problem(
+            "Still waiting on the signer or relays. It finishes in the background.".into(),
+        )),
+        Outcome::Held { .. } | Outcome::Scheduled { .. } => None,
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ReactForm {
+    content: String,
+}
+
+/// React with an emoji, or take it back if you already sent that one.
+pub async fn react(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Form(f): Form<ReactForm>,
+) -> Response {
+    let helm = shell::is_helm_request(&headers);
+    let Some(ev) = find(&app, &id).await else {
+        return gone();
+    };
+    let content = f.content.trim().to_string();
+    if !REACTIONS.iter().any(|(g, _)| *g == content) && !is_heart(&content) {
+        return settle(
+            &app,
+            helm,
+            &ev,
+            Some(Status::Problem("That isn't one of the reactions.".into())),
+        );
+    }
+    let taking_back = app
+        .core
+        .my_reactions()
+        .get(&ev.id)
+        .is_some_and(|v| v.contains(&content));
+    let rx = if taking_back {
+        app.core.unreact(ev.id, &content)
+    } else {
+        app.core.react(&ev, &content)
+    };
+    let render: signer::Render =
+        Box::new(move |app, outcome| settle(app, helm, &ev, outcome_toast(outcome)));
+    signer::publish(&app, rx, render).await
+}
+
+/// Repost, or take a repost back: during its undo window that cancels it,
+/// afterwards it asks relays to delete it.
+pub async fn repost(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let helm = shell::is_helm_request(&headers);
+    let Some(ev) = find(&app, &id).await else {
+        return gone();
+    };
+    let held = app.held_reposts.lock().unwrap().remove(&ev.id);
+    if let Some(token) = held {
+        app.held.lock().unwrap().remove(&token);
+        app.core.undo(token);
+        return settle(&app, helm, &ev, Some(Status::Undone));
+    }
+    if app.core.reposted_set().contains(&ev.id) {
+        let rx = app.core.unrepost(ev.id);
+        let render: signer::Render =
+            Box::new(move |app, outcome| settle(app, helm, &ev, outcome_toast(outcome)));
+        return signer::publish(&app, rx, render).await;
+    }
+    let rx = app.core.repost(&ev);
+    let render: signer::Render = Box::new(move |app, outcome| match outcome {
+        Outcome::Held {
+            token,
+            hold_secs,
+            rx,
+        } => {
+            let sends_at = std::time::Instant::now() + Duration::from_secs(hold_secs);
+            app.held
+                .lock()
+                .unwrap()
+                .insert(token, Held { rx, sends_at });
+            app.held_reposts.lock().unwrap().insert(ev.id, token);
+            settle(app, helm, &ev, Some(Status::Held(token, hold_secs)))
+        }
+        other => settle(app, helm, &ev, outcome_toast(other)),
+    });
+    signer::publish(&app, rx, render).await
+}
+
+/// Zap the post's author the default amount through the connected wallet.
+pub async fn zap(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let helm = shell::is_helm_request(&headers);
+    let Some(ev) = find(&app, &id).await else {
+        return gone();
+    };
+    if !Mine::now(&app).wallet {
+        return settle(
+            &app,
+            helm,
+            &ev,
+            Some(Status::Problem("Connect a wallet to zap.".into())),
+        );
+    }
+    let rx = app.core.zap(
+        ev.clone(),
+        ZAP_SATS * 1000,
+        String::new(),
+        satori_core::wallet::ZapPrivacy::Attributed,
+    );
+    let render: signer::Render =
+        Box::new(move |app, outcome| settle(app, helm, &ev, outcome_toast(outcome)));
+    signer::zap(&app, rx, render).await
+}
+
+#[derive(Deserialize)]
+pub struct ListForm {
+    #[serde(default)]
+    d: String,
+}
+
+/// Put the post in a list or take it out: Bookmarks (private, as desktop
+/// writes by default) or one of your bookmark sets.
+pub async fn list(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    Form(f): Form<ListForm>,
+) -> Response {
+    let helm = shell::is_helm_request(&headers);
+    let Some(ev) = find(&app, &id).await else {
+        return gone();
+    };
+    let rx = if f.d.is_empty() {
+        if app.core.is_bookmarked(&ev.id) {
+            app.core.unbookmark(ev.id)
+        } else {
+            app.core.bookmark(&ev, false)
+        }
+    } else {
+        let Some(set) = sets(&app).await.into_iter().find(|s| s.d == f.d) else {
+            return settle(
+                &app,
+                helm,
+                &ev,
+                Some(Status::Problem("Couldn't find that list.".into())),
+            );
+        };
+        let add = !set.notes.contains(&ev.id);
+        app.core.set_in_bookmark_set(set.d, &ev, add)
+    };
+    let render: signer::Render =
+        Box::new(move |app, outcome| settle(app, helm, &ev, outcome_toast(outcome)));
+    signer::publish(&app, rx, render).await
+}
+
+/// Delete one of your own posts (NIP-09).
+pub async fn delete(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let helm = shell::is_helm_request(&headers);
+    let Some(ev) = find(&app, &id).await else {
+        return gone();
+    };
+    if !Mine::now(&app).wrote(&ev) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            "You can only delete your own posts.",
+        )
+            .into_response();
+    }
+    let rx = app.core.delete(&ev);
+    let render: signer::Render = Box::new(move |app, outcome| {
+        let dom_id = post_dom_id(&ev.id);
+        match outcome {
+            Outcome::Done => {
+                if helm {
+                    shell::fragment(
+                        html! { p id=(dom_id) class="state quiet deleted" { "Deleted." } },
+                    )
+                } else {
+                    app.flash(Flash::Ok("Deleted.".into()));
+                    Redirect::to("/").into_response()
+                }
+            }
+            other => {
+                let toast =
+                    outcome_toast(other).unwrap_or(Status::Problem("Couldn't delete it.".into()));
+                if helm {
+                    // The post stays; the toast says why.
+                    let mine = Mine::now(app);
+                    let profiles = HashMap::new();
+                    shell::fragment(html! {
+                        (post::card(&ev, &profiles, post::Place::Thread, Some(&mine)))
+                        (oob(compose::status_at(&toast, At::Toast)))
+                    })
+                } else {
+                    settle(app, false, &ev, Some(toast))
+                }
+            }
+        }
+    });
+    signer::publish(&app, rx, render).await
+}

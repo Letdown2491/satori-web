@@ -1,5 +1,6 @@
 //! One module per page or group of pages.
 
+pub mod actions;
 pub mod compose;
 pub mod home;
 pub mod login;
