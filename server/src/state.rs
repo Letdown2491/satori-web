@@ -1,7 +1,7 @@
 //! What every request shares.
 
 use std::collections::HashMap;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -27,6 +27,11 @@ pub struct App {
     /// Reposts in their undo window, by the post they repost: the post
     /// reads as reposted, and Undo repost cancels the hold.
     pub held_reposts: Mutex<HashMap<nostr::prelude::EventId, u64>>,
+    /// Something on Notifications you haven't seen: the nav's dot.
+    pub notif_unread: AtomicBool,
+    /// Your last visit to Notifications before this one (Unix seconds):
+    /// what came after it is New.
+    pub notif_seen_before: AtomicU64,
 }
 
 pub struct Held {

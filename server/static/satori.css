@@ -333,3 +333,14 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* --- Notifications --- */
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--vermilion); margin-left: 6px; vertical-align: middle; }
+.dot[hidden] { display: none; }
+.tab-icon { position: relative; display: inline-flex; }
+.tab-icon .dot { position: absolute; top: 0; right: -4px; margin: 0; }
+.notif header .verb { color: var(--muted); }
+.notif-about { display: block; margin-top: 2px; text-decoration: none; color: inherit; }
+.notif-about .context { display: block; margin: 0; }
+.notif-about .snippet { display: block; color: var(--muted); font-size: calc(var(--body) * 0.88); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.notif-about:hover .snippet { color: var(--ink); }

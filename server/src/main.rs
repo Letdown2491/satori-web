@@ -63,10 +63,14 @@ fn main() {
         flash: Default::default(),
         held: Default::default(),
         held_reposts: Default::default(),
+        notif_unread: Default::default(),
+        notif_seen_before: Default::default(),
     });
 
     let router = Router::new()
         .route("/", get(pages::home::page))
+        .route("/notifications", get(pages::notifications::page))
+        .route("/notifications/dot", get(pages::notifications::dot))
         .route("/e/{id}", get(pages::thread::page))
         .route("/p/{id}", get(pages::profile::page))
         .route("/p/{id}/posts", get(pages::profile::posts_fragment))
@@ -107,7 +111,8 @@ fn main() {
             Arc::clone(&app),
             auth::gate,
         ))
-        .with_state(app);
+        .with_state(Arc::clone(&app));
+    let watched = app;
 
     let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port = std::env::var("PORT").unwrap_or_else(|_| "8787".into());
@@ -117,6 +122,7 @@ fn main() {
         .build()
         .expect("runtime")
         .block_on(async move {
+            pages::notifications::watch(watched);
             let listener = match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => l,
                 Err(e) => {

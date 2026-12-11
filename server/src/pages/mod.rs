@@ -4,6 +4,7 @@ pub mod actions;
 pub mod compose;
 pub mod home;
 pub mod login;
+pub mod notifications;
 pub mod post;
 pub mod profile;
 pub mod thread;

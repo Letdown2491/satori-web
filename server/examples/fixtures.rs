@@ -10,6 +10,10 @@
 //!   store at `$XDG_DATA_HOME/satori`, while the server is stopped, so
 //!   the core reads from and publishes to that relay.
 //!
+//! - `fixtures notify <ws-url> <note-hex>` has Alice and Bob answer the
+//!   tester's note on the running relay: a reply, a reaction, a repost
+//!   and a mention, for the notifications page.
+//!
 //! The tester's key comes from SPIKE_KEY (a throwaway hex secret). Alice's
 //! and Bob's keys are made from fixed words, so they're the same each run.
 use nostr_sdk::prelude::*;
@@ -164,6 +168,41 @@ async fn main() {
                 .expect("save");
             println!("saved the tester's relay list ({url}) to the store");
         }
+        [_, "notify", url, note] => {
+            let tester = tester().public_key();
+            let note = EventId::parse(note).expect("note id");
+            let alice = person("satori-web test alice");
+            let bob = person("satori-web test bob");
+            let now = Timestamp::now().as_secs();
+            let to_note = || vec![Tag::event(note), Tag::public_key(tester)];
+            let mut reply = to_note();
+            reply[0] = Tag::parse(["e", &note.to_hex(), "", "root"]).unwrap();
+            let events = [
+                sign(
+                    &alice,
+                    Kind::TextNote,
+                    "Glad you're testing this.",
+                    reply,
+                    now - 30,
+                ),
+                sign(&bob, Kind::Reaction, "🚀", to_note(), now - 20),
+                sign(&bob, Kind::Repost, "", to_note(), now - 10),
+                sign(
+                    &alice,
+                    Kind::TextNote,
+                    &format!("Say hello to nostr:{}", tester.to_bech32().unwrap()),
+                    vec![Tag::public_key(tester)],
+                    now,
+                ),
+            ];
+            let client = Client::default();
+            client.add_relay(*url).await.expect("relay");
+            client.connect().await;
+            for ev in &events {
+                client.send_event(ev).await.expect("send");
+            }
+            println!("sent {} notifications", events.len());
+        }
         [_, "people"] => {
             for who in ["alice", "bob"] {
                 let pk = person(&format!("satori-web test {who}")).public_key();
@@ -171,7 +210,7 @@ async fn main() {
             }
         }
         _ => panic!(
-            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures people"
+            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures people"
         ),
     }
 }

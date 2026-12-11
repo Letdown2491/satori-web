@@ -137,6 +137,8 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
     let avatar = render::avatar(me.as_ref(), profile.as_ref(), "sm");
     let current = |n: Nav| if n == nav { Some("page") } else { None };
     let flash = app.flash.lock().unwrap().take();
+    let unread =
+        nav != Nav::Notifications && app.notif_unread.load(std::sync::atomic::Ordering::SeqCst);
     let you = html! {
         details class="you" {
             summary aria-label="Your menu" { (avatar) span class="you-name" { (name) } }
@@ -163,7 +165,9 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                         (you)
                         nav aria-label="Main" {
                             a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
-                            a href="/notifications" aria-current=[current(Nav::Notifications)] { (icon(Icon::Bell)) "Notifications" }
+                            a href="/notifications" aria-current=[current(Nav::Notifications)] {
+                                (icon(Icon::Bell)) "Notifications" (dot("dot-side", unread, false))
+                            }
                         }
                         a class="button primary new-post" href="/new" aria-current=[current(Nav::NewPost)] { "New post" }
                     }
@@ -186,8 +190,12 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                 nav class="tabs" aria-label="Main" {
                     a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
                     a class="new-post" href="/new" aria-current=[current(Nav::NewPost)] { (icon(Icon::Plus)) "New post" }
-                    a href="/notifications" aria-current=[current(Nav::Notifications)] { (icon(Icon::Bell)) "Notifications" }
+                    a href="/notifications" aria-current=[current(Nav::Notifications)] {
+                        span class="tab-icon" { (icon(Icon::Bell)) (dot("dot-tab", unread, false)) } "Notifications"
+                    }
                 }
+                // The dot lights without a reload.
+                div h-get="/notifications/dot" h-trigger="every 60s visible" h-swap="none" h-push-url="false" {}
                 @if app.signer.in_browser() {
                     // Carries signer requests no page started (relay logins,
                     // private lists) to the extension.
@@ -235,6 +243,21 @@ pub fn icon(which: Icon) -> Markup {
         Icon::Dots => "M12 5h.01M12 12h.01M12 19h.01",
     };
     html! { svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(path) {} } }
+}
+
+/// The unread dot on Notifications: one in the sidebar, one on the tab.
+/// `oob` sends it beside a response, to replace the page's.
+fn dot(id: &str, unread: bool, oob: bool) -> Markup {
+    html! {
+        span id=(id) class="dot" hidden[!unread] h-oob=[oob.then_some("outer")] {
+            span class="visually-hidden" { ", unread" }
+        }
+    }
+}
+
+/// Both dots, for the poll that lights them without a reload.
+pub fn notif_dots(unread: bool) -> Markup {
+    html! { (dot("dot-side", unread, true)) (dot("dot-tab", unread, true)) }
 }
 
 /// Raw markup for a QR code, drawn on the server (no script).
