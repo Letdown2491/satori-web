@@ -50,7 +50,7 @@ echo '["relay"]' > $XDG_DATA_HOME/satori/direct-relays.json
 ./target/debug/examples/fixtures store ws://relay:7777
 ```
 
-Run the server on the same network, and drive it from containers on it. `fixtures people` prints the test accounts' npubs. When several containers share a folder, mount it with `:z`: `:Z` relabels it for the newest container only, and the others lose access.
+Run the server on the same network, and drive it from containers on it. `fixtures people` prints the test accounts' npubs. `fixtures notify ws://relay:7777 <note-hex>` has Alice and Bob reply to, react to, repost and mention one of the tester's posts, for the notifications page. When several containers share a folder, mount it with `:z`: `:Z` relabels it for the newest container only, and the others lose access.
 
 The pages follow Satori's shared design (satori-desktop's `docs/design.md`) and must work with JavaScript off. helm.js and hext.js are the only scripts, and anything they can't express becomes a generic helm.js attribute, never app script.
 

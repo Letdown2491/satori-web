@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - Unreleased
+
+The Rust foundation: a new server in `server/`, built on satori-core, the engine Satori for desktop runs. It covers what you need every day. The TypeScript app is unchanged and keeps running beside it until 0.9.0 replaces it.
+
+### Added
+
+- **Sign-in** with a bunker link, a code for your signer app to scan, or a browser extension. The server never sees your key. The first account to sign in claims the server, or `SATORI_OWNER` names who may.
+- **Home** shows the people you follow, newest first, and keeps loading as you scroll until it reaches the end of their history, where it says you're caught up. Long posts fold after about 12 lines.
+- **Threads** show the earlier posts, the opened post and its replies as one list.
+- **Profiles** show the banner, bio and pinned posts, with Follow, and Mute in the ⋮ menu.
+- **The composer** writes new posts, replies and quotes. `@` completes people you follow and `:` completes emoji. A post waits out an undo window with a countdown, and can be scheduled minutes, hours or days ahead.
+- **Buttons under posts**: reply, react, zap, repost or quote, and add to a list, plus Delete on your own posts. Each changes at once and settles when the server answers. A repost can be undone, during its undo window or after.
+- **Notifications** list replies, mentions, quotes, reposts, zaps and poll votes, with the post each one is about. A dot on Notifications lights as soon as someone mentions you.
+- **Settings** for your account, muted accounts, words and hashtags, and the theme.
+- Posts hidden by a muted word, hashtag or thread show why, with Show.
+- Everything works without JavaScript. With it, helm.js and hext.js make it quicker, and they're still the only scripts.
+
+### Known gaps
+
+- DMs, Tor, media, search, the content cards, drafts, the wallet and Docker come in 0.9.0. Zap buttons stay dim until a wallet can be connected.
+
 ## [0.7.2] - 2026-12-07
 
 Satori now ships helm.js 0.16.0, up from 0.14.4. It brings the fixes from helm.js's first full audit. Nothing else changes.

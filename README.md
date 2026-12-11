@@ -79,6 +79,21 @@ docker compose logs -f satori
 
 `npm run dev` restarts on change; `npm run typecheck` is the gate.
 
+## The Rust server (new in 0.8.0)
+
+Satori for the web is moving to Rust. The new server in `server/` is built on satori-core, the same engine Satori for desktop runs, so the two apps read, filter and publish the same way. It keeps the same rules: pages are plain HTML and CSS, helm.js and hext.js are the only scripts, and your key never reaches the server.
+
+0.8.0 covers what you need every day: signing in with a bunker or a browser extension, the home feed to the end of history, threads, profiles with follow, mute and pinned posts, a composer with mentions, emoji, an undo window and scheduled posts, reactions, reposts, quotes, lists and deleting your own posts, notifications with an unread dot, and settings. DMs, Tor, media, search, the content cards, drafts, the wallet (and with it zaps) and Docker come in 0.9.0, which also retires the TypeScript app. Until then the app above is still the one to run for those.
+
+To try it, install a current stable Rust and run:
+
+```bash
+cd server
+cargo run --release     # http://127.0.0.1:8787
+```
+
+It reads the same settings from the environment as the TypeScript app: `HOST` and `PORT`, `SATORI_OWNER` to say who may sign in, and `SATORI_HTTPS=1` when it sits behind HTTPS. Its data lives in `$XDG_DATA_HOME/satori`.
+
 ## Self-hosting
 
 Run the production stack and it is yours:
