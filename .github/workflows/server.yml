@@ -1,0 +1,80 @@
+name: Server
+
+# The Rust server (0.8.0 onwards, on satori-core). On every push and pull
+# request it builds against the core commit Cargo.toml pins. Every day it
+# also builds against satori-desktop's main, so a core change that breaks
+# the web app shows up within a day instead of at the next pin bump
+# (PLAN.md, "Where the code lives").
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: server-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pinned:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+          key: server-${{ hashFiles('server/Cargo.lock') }}
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Clippy (warnings denied)
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+      - name: Boot smoke test
+        run: |
+          export XDG_DATA_HOME="$RUNNER_TEMP/data" PORT=8787
+          ./target/debug/satori-web &
+          SRV=$!
+          ok=
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8787/login" || true)
+            if [ "$code" = "200" ]; then echo "the sign-in page answered"; ok=1; break; fi
+            sleep 0.5
+          done
+          kill -TERM "$SRV"; wait "$SRV" || true
+          [ -n "$ok" ] || { echo "the server didn't answer within 20s"; exit 1; }
+
+  core-main:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: satori-web
+      - uses: actions/checkout@v4
+        with:
+          repository: Letdown2491/satori-desktop
+          path: satori-desktop
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and test against satori-desktop's main
+        working-directory: satori-web/server
+        run: |
+          mkdir -p .cargo
+          printf '[patch."https://github.com/Letdown2491/satori-desktop"]\nsatori-core = { path = "../../satori-desktop/crates/core" }\n' > .cargo/config.toml
+          cargo test

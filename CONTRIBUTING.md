@@ -15,6 +15,28 @@ compile/bundle. Requires **Node >= 22.18** (global `WebSocket` + native TS strip
 Because `tsc` passing does not guarantee the runtime *loads* every module, the project
 also boots the server in CI as a smoke test; `npm start` locally does the same check.
 
+## The Rust server (0.8.0 and later)
+
+Satori for the web is being rebuilt in Rust in `server/`, on `satori-core`, the same core Satori for desktop runs. The TypeScript app above keeps running until the Rust server replaces it in 0.9.0.
+
+`server/Cargo.toml` pins the core to a commit on satori-desktop's main. To work on the core and the web app together, clone satori-desktop next to this repo and point the build at it with `server/.cargo/config.toml`, which isn't committed:
+
+```toml
+[patch."https://github.com/Letdown2491/satori-desktop"]
+satori-core = { path = "../../satori-desktop/crates/core" }
+```
+
+```bash
+cd server
+cargo run          # http://127.0.0.1:8787
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+Set `XDG_DATA_HOME` to keep a test server's data apart from anything else on your machine. Core changes land in satori-desktop first, then the pin moves. CI builds against the pin on every push, and against satori-desktop's main every day.
+
+The pages follow Satori's shared design (satori-desktop's `docs/design.md`) and must work with JavaScript off. helm.js and hext.js are the only scripts, and anything they can't express becomes a generic helm.js attribute, never app script.
+
 ## How it's built
 
 - **Zero-JS baseline.** Every feature must work, or degrade gracefully, with JavaScript

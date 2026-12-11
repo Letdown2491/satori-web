@@ -14,3 +14,5 @@ CLAUDE.md
 # The Rust server (0.8.0 spike): build output and its local data.
 server/target/
 .data-rs/
+server/.cargo/
+.data-test/

@@ -1,0 +1,208 @@
+//! The page frame (design.md, Navigation): your avatar's menu, Home,
+//! Search, New post and Notifications. Wide screens get desktop's sidebar,
+//! narrow ones Android's header and bottom tabs; the stylesheet picks.
+//! Everything is HTML and CSS first: the menu is a `<details>`, and the
+//! links are links.
+
+use axum::http::{HeaderValue, header};
+use axum::response::{IntoResponse, Response};
+use maud::{DOCTYPE, Markup, PreEscaped, html};
+
+use crate::assets;
+use crate::render;
+use crate::state::App;
+
+/// Which navigation item the page belongs to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Nav {
+    Home,
+    Search,
+    Notifications,
+    None,
+}
+
+/// The security headers every response carries. Images, fonts and scripts
+/// all come from this server, so the browser never contacts anyone else
+/// (0.7's posture, `src/http.ts`).
+pub fn secure(mut res: Response) -> Response {
+    let h = res.headers_mut();
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; \
+             connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+        ),
+    );
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
+    res
+}
+
+/// A piece of a page, for helm.js to swap in.
+pub fn fragment(m: Markup) -> Response {
+    secure(m.into_response())
+}
+
+fn head(title: &str, extra: Option<Markup>) -> Markup {
+    html! {
+        head {
+            @if let Some(extra) = extra { (extra) }
+            meta charset="utf-8";
+            meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover";
+            meta name="referrer" content="no-referrer";
+            title { (title) " · Satori" }
+            link rel="stylesheet" href=(assets::url("satori.css"));
+            link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='none' stroke='%23DF6A4F' stroke-width='2.4'/%3E%3C/svg%3E";
+            script src=(assets::url("helm.js")) defer {}
+            script type="module" src=(assets::url("hext.js")) {}
+        }
+    }
+}
+
+/// Shown while the extension signs (hext.js sets the hook).
+fn toasts() -> Markup {
+    html! {
+        div class="toast signing-toast" role="status" aria-live="polite" {
+            span class="sign-await" { "Waiting for your signer…" }
+            span class="sign-work" { "Finishing up…" }
+        }
+    }
+}
+
+/// A page without the shell: sign-in and its waiting pages.
+pub fn bare(title: &str, body: Markup) -> Response {
+    bare_with(title, None, body)
+}
+
+/// `bare`, with something extra in the head (a no-JavaScript refresh).
+pub fn bare_with(title: &str, head_extra: Option<Markup>, body: Markup) -> Response {
+    let page = html! {
+        (DOCTYPE)
+        html lang="en" {
+            (head(title, head_extra))
+            body h-boost {
+                div id="progress" aria-hidden="true" {}
+                div h-error class="error-region" role="alert" aria-live="polite" {}
+                (body)
+                (toasts())
+            }
+        }
+    };
+    secure(page.into_response())
+}
+
+/// A signed-in page: the shell around `body`.
+pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
+    let me = app.core.pubkey();
+    let profile = me.and_then(|pk| app.core.profile_of(&pk));
+    let name = match (&profile, me) {
+        (Some(p), _) if !p.display().is_empty() => p.display(),
+        (_, Some(pk)) => render::short_key(&pk),
+        _ => String::new(),
+    };
+    let avatar = render::avatar(me.as_ref(), profile.as_ref(), "sm");
+    let current = |n: Nav| if n == nav { Some("page") } else { None };
+    let you = html! {
+        details class="you" {
+            summary aria-label="Your menu" { (avatar) span class="you-name" { (name) } }
+            div class="menu" role="menu" {
+                @if let Some(pk) = me {
+                    a role="menuitem" href={ "/p/" (render::npub(&pk)) } { "Profile" }
+                }
+                hr;
+                a role="menuitem" href="/settings" { "Settings" }
+                form action="/logout" method="post" {
+                    button role="menuitem" type="submit" { "Sign out" }
+                }
+            }
+        }
+    };
+    let page = html! {
+        (DOCTYPE)
+        html lang="en" {
+            (head(title, None))
+            body h-boost {
+                div id="progress" aria-hidden="true" {}
+                div class="shell" {
+                    aside class="sidebar" {
+                        (you)
+                        nav aria-label="Main" {
+                            a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
+                            a href="/search" aria-current=[current(Nav::Search)] { (icon(Icon::Search)) "Search" }
+                            a href="/notifications" aria-current=[current(Nav::Notifications)] { (icon(Icon::Bell)) "Notifications" }
+                        }
+                        a class="button primary new-post" href="/new" { "New post" }
+                    }
+                    div {
+                        header class="topbar" {
+                            (you)
+                            h1 { (title) }
+                        }
+                        main id="main" {
+                            div h-error class="error-region" role="alert" aria-live="polite" {}
+                            (body)
+                        }
+                    }
+                }
+                nav class="tabs" aria-label="Main" {
+                    a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
+                    a href="/search" aria-current=[current(Nav::Search)] { (icon(Icon::Search)) "Search" }
+                    a class="new-post" href="/new" { (icon(Icon::Plus)) "New post" }
+                    a href="/notifications" aria-current=[current(Nav::Notifications)] { (icon(Icon::Bell)) "Notifications" }
+                }
+                @if app.signer.in_browser() {
+                    // Carries signer requests no page started (relay logins,
+                    // private lists) to the extension.
+                    div h-get="/signer/next" h-trigger="every 3s" h-swap="none" h-push-url="false" {}
+                }
+                (toasts())
+            }
+        }
+    };
+    secure(page.into_response())
+}
+
+// --- icons: stroke glyphs drawn to match desktop's icons.rs -------------------
+
+#[derive(Clone, Copy)]
+pub enum Icon {
+    Home,
+    Search,
+    Bell,
+    Plus,
+}
+
+pub fn icon(which: Icon) -> Markup {
+    let path = match which {
+        Icon::Home => "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+        Icon::Search => "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2",
+        Icon::Bell => "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
+        Icon::Plus => "M12 5v14M5 12h14",
+    };
+    html! { svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(path) {} } }
+}
+
+/// Raw markup for a QR code, drawn on the server (no script).
+pub fn qr_svg(text: &str) -> Markup {
+    match qrcode::QrCode::new(text.as_bytes()) {
+        Ok(code) => {
+            let svg = code
+                .render::<qrcode::render::svg::Color<'_>>()
+                .min_dimensions(200, 200)
+                .quiet_zone(false)
+                .build();
+            // The library writes a standalone file; inside HTML the XML
+            // declaration doesn't belong.
+            let start = svg.find("<svg").unwrap_or(0);
+            PreEscaped(svg[start..].to_owned())
+        }
+        Err(_) => html! {},
+    }
+}

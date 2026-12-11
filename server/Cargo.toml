@@ -1,25 +1,35 @@
 [package]
 name = "satori-web"
-version = "0.8.0-spike"
+version = "0.8.0"
 edition = "2024"
 license = "MIT"
 publish = false
+description = "Satori for the web: a single-user Nostr client server-rendered on satori-core."
 
-# The spike (satori-web#2): the web app on satori-core. During development the
-# core comes from the sibling satori-desktop checkout; a release pins it by Git
-# commit instead (PLAN.md, "Where the code lives").
 [dependencies]
-satori-core = { path = "../../satori-desktop/crates/core", features = ["browser"] }
+# The core, pinned to a commit on satori-desktop's main (PLAN.md, "Where the
+# code lives"). For development, server/.cargo/config.toml points it at the
+# sibling checkout instead (CONTRIBUTING.md); that file is not committed.
+satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "f641777358c4f86e61fea3b119539ee60589e5dc", features = ["browser"] }
 nostr = "0.45"
 axum = "0.8"
 maud = { version = "0.27", features = ["axum"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net"] }
-tower-http = { version = "0.6", features = ["fs"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.8"
+sha2 = "0.10"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# Only for the format names of the core's decoded images (no codecs).
+image = { version = "0.25", default-features = false }
 
-# The core's vendored nostr-lmdb patches (satori-desktop D118, D121, D130):
-# a [patch] only applies from the workspace root, so it's repeated here.
+# The core's vendored nostr-lmdb (satori-desktop D118, D121, D130). A
+# [patch] only applies from the root of a build, so it's repeated here, from
+# the same commit.
 [patch.crates-io]
-nostr-lmdb = { path = "../../satori-desktop/vendor/nostr-lmdb" }
+nostr-lmdb = { git = "https://github.com/Letdown2491/satori-desktop", rev = "f641777358c4f86e61fea3b119539ee60589e5dc" }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 1
