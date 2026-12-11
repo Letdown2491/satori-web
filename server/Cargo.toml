@@ -26,6 +26,10 @@ image = { version = "0.25", default-features = false }
 # The core's vendored nostr-lmdb (satori-desktop D118, D121, D130). A
 # [patch] only applies from the root of a build, so it's repeated here, from
 # the same commit.
+[dev-dependencies]
+# examples/fixtures.rs: a relay in memory with test accounts in it.
+nostr-sdk = { version = "0.45", features = ["local-relay"] }
+
 [patch.crates-io]
 nostr-lmdb = { git = "https://github.com/Letdown2491/satori-desktop", rev = "f641777358c4f86e61fea3b119539ee60589e5dc" }
 

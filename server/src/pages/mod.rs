@@ -3,4 +3,5 @@
 pub mod home;
 pub mod login;
 pub mod post;
+pub mod profile;
 pub mod thread;

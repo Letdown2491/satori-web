@@ -11,7 +11,7 @@ use maud::{DOCTYPE, Markup, PreEscaped, html};
 
 use crate::assets;
 use crate::render;
-use crate::state::App;
+use crate::state::{App, Flash};
 
 /// Which navigation item the page belongs to.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -46,6 +46,20 @@ pub fn secure(mut res: Response) -> Response {
 }
 
 /// A piece of a page, for helm.js to swap in.
+/// Show a response as the whole page at `url`, whatever element asked:
+/// hext.js posts with fetch, which follows a redirect without changing
+/// the page, and these headers (0.7's `LAND_ON_FEED`) swap the body in.
+pub fn whole_page(mut res: Response, url: &str) -> Response {
+    let h = res.headers_mut();
+    if let Ok(v) = HeaderValue::from_str(url) {
+        h.insert("H-Push-Url", v);
+    }
+    h.insert("H-Retarget", HeaderValue::from_static("body"));
+    h.insert("H-Reselect", HeaderValue::from_static("body"));
+    h.insert("H-Reswap", HeaderValue::from_static("inner"));
+    res
+}
+
 /// Whether helm.js sent the request (it answers `H-Redirect` with a full
 /// page load).
 pub fn is_helm_request(headers: &axum::http::HeaderMap) -> bool {
@@ -121,6 +135,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
     };
     let avatar = render::avatar(me.as_ref(), profile.as_ref(), "sm");
     let current = |n: Nav| if n == nav { Some("page") } else { None };
+    let flash = app.flash.lock().unwrap().take();
     let you = html! {
         details class="you" {
             summary aria-label="Your menu" { (avatar) span class="you-name" { (name) } }
@@ -158,6 +173,11 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                         }
                         main id="main" {
                             div h-error class="error-region" role="alert" aria-live="polite" {}
+                            @match flash {
+                                Some(Flash::Ok(m)) => p class="notice ok" role="status" { (m) },
+                                Some(Flash::Error(m)) => p class="notice error" role="alert" { (m) },
+                                None => {},
+                            }
                             (body)
                         }
                     }

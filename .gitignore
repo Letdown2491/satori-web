@@ -16,3 +16,4 @@ server/target/
 .data-rs/
 server/.cargo/
 .data-test/
+.data-private/

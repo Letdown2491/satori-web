@@ -60,11 +60,16 @@ fn main() {
         sessions: auth::Sessions::load(https),
         signer: signer::Hub::default(),
         bootstrapped: AtomicBool::new(false),
+        flash: Default::default(),
     });
 
     let router = Router::new()
         .route("/", get(pages::home::page))
         .route("/e/{id}", get(pages::thread::page))
+        .route("/p/{id}", get(pages::profile::page))
+        .route("/p/{id}/posts", get(pages::profile::posts_fragment))
+        .route("/p/{id}/follow", post(pages::profile::follow))
+        .route("/p/{id}/mute", post(pages::profile::mute))
         .route("/e/{id}/replies", get(pages::thread::replies_fragment))
         .route("/login", get(pages::login::page).post(pages::login::bunker))
         .route("/login/connect", post(pages::login::nostrconnect))
@@ -110,6 +115,8 @@ fn main() {
 }
 
 /// Stop on Ctrl+C or SIGTERM (what `podman stop` and service managers send).
+/// Requests in flight get a few seconds to finish; one waiting on a signer
+/// can't hold the server open.
 async fn shutdown() {
     let mut term =
         tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).expect("signal");
@@ -117,4 +124,9 @@ async fn shutdown() {
         _ = tokio::signal::ctrl_c() => {}
         _ = term.recv() => {}
     }
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        eprintln!("[web] stopped with requests still open");
+        std::process::exit(0);
+    });
 }

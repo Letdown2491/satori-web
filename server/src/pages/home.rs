@@ -12,11 +12,10 @@ use std::time::Duration;
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::Response;
-use maud::{Markup, html};
+use maud::html;
 use serde::Deserialize;
 
-use crate::pages::post::{self, Gathered, Place};
-use crate::render;
+use crate::pages::post;
 use crate::shell::{self, Nav};
 use crate::state::{App, Shared};
 
@@ -27,6 +26,8 @@ const DEADLINE: Duration = Duration::from_secs(4);
 pub struct HomeQuery {
     /// Show posts older than this (Unix seconds): the next page down.
     until: Option<u64>,
+    /// Posts the previous page showed (`post::list`).
+    seen: Option<String>,
 }
 
 pub async fn page(
@@ -35,7 +36,15 @@ pub async fn page(
     Query(q): Query<HomeQuery>,
 ) -> Response {
     match q.until {
-        Some(until) => older(&app, until, shell::is_fragment_request(&headers)).await,
+        Some(until) => {
+            older(
+                &app,
+                until,
+                q.seen.as_deref(),
+                shell::is_fragment_request(&headers),
+            )
+            .await
+        }
         None => render(&app).await,
     }
 }
@@ -62,7 +71,7 @@ pub async fn render(app: &App) -> Response {
         @if g.notes.is_empty() && g.failed.is_none() {
             p class="state" { "No posts yet. Follow people to see their posts here." }
         } @else {
-            div class="feed" { (posts_and_more(&g)) }
+            div class="feed" { (post::list(&g, |until| format!("/?until={until}"))) }
         }
     };
     shell::page(app, "Home", Nav::Home, body)
@@ -70,9 +79,10 @@ pub async fn render(app: &App) -> Response {
 
 /// The page below `until`. With JavaScript it's a fragment that replaces
 /// the "Older posts" link it came from; without, a page of its own.
-async fn older(app: &App, until: u64, fragment: bool) -> Response {
+async fn older(app: &App, until: u64, seen: Option<&str>, fragment: bool) -> Response {
     let kinds = satori_core::store::visible_kinds();
-    let mut g = post::gather(app.core.older(until, kinds), DEADLINE).await;
+    let mut g = post::gather(app.core.older(until, kinds), post::RELAY_READ).await;
+    post::drop_seen(&mut g, seen);
     post::fill_profiles(&app.core, &mut g).await;
     if g.has_more.is_none() && g.failed.is_none() {
         // No answer in time: offer the same page again rather than an end.
@@ -83,10 +93,10 @@ async fn older(app: &App, until: u64, fragment: bool) -> Response {
             div class="notice error" role="alert" id="more" {
                 p { "Couldn't load older posts." }
                 p class="detail" { (e) }
-                a class="button" href={ "/?until=" (until) } { "Retry" }
+                a class="button" href={ "/?until=" (until) "&seen=" (seen.unwrap_or("")) } { "Retry" }
             }
         } @else {
-            (posts_and_more(&g))
+            (post::list(&g, |until| format!("/?until={until}")))
         }
     };
     let mut res = if fragment {
@@ -107,32 +117,4 @@ async fn older(app: &App, until: u64, fragment: bool) -> Response {
     res.headers_mut()
         .insert(header::VARY, HeaderValue::from_static("H-Request"));
     res
-}
-
-/// The posts, then what comes after them: the next page's link, or the
-/// ensō at the end of history.
-fn posts_and_more(g: &Gathered) -> Markup {
-    let oldest = g.notes.last().map(|e| e.created_at.as_secs());
-    html! {
-        @for ev in &g.notes { (post::card(ev, &g.profiles, Place::Feed)) }
-        @match (g.has_more, oldest) {
-            (Some(false), _) | (_, None) => (caught_up()),
-            (_, Some(until)) => {
-                // Loads by itself as it nears the screen; a plain link
-                // without JavaScript.
-                div id="more" class="more" h-get={ "/?until=" (until) } h-trigger="intersect once root-margin:800px" h-target="#more" h-swap="outer" {
-                    a href={ "/?until=" (until) } { "Older posts" }
-                }
-            }
-        }
-    }
-}
-
-fn caught_up() -> Markup {
-    html! {
-        div class="caught-up" {
-            (render::enso(56))
-            p { "Caught up." }
-        }
-    }
 }

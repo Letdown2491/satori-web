@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::{Form, State};
-use axum::http::{HeaderValue, header};
+use axum::http::header;
 use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
@@ -192,7 +192,8 @@ pub async fn wait(State(app): State<Shared>) -> Response {
                     if uri.is_some() { w.uri = uri; }
                     if auth_url.is_some() { w.auth_url = auth_url; }
                 }
-                None => {}
+                // A sign-in never publishes.
+                Some(Step::Ended(_)) | None => {}
             },
             _ = &mut stop => break,
         }
@@ -316,13 +317,8 @@ pub async fn signed_in(app: &App, pk: PublicKey, browser: bool) -> Response {
         app.signer.unlink().await;
     }
     let cookie = app.sessions.start();
-    let mut res = home::render(app).await;
-    let h = res.headers_mut();
-    h.insert(header::SET_COOKIE, cookie);
-    h.insert("H-Push-Url", HeaderValue::from_static("/"));
-    h.insert("H-Retarget", HeaderValue::from_static("body"));
-    h.insert("H-Reselect", HeaderValue::from_static("body"));
-    h.insert("H-Reswap", HeaderValue::from_static("inner"));
+    let mut res = shell::whole_page(home::render(app).await, "/");
+    res.headers_mut().insert(header::SET_COOKIE, cookie);
     res
 }
 

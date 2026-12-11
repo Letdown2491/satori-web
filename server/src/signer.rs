@@ -1,6 +1,6 @@
 //! Waiting on the core, and carrying its signer requests to the browser.
 //!
-//! An action (signing in, posting) starts a core flow and waits for either
+//! An action (signing in, following, posting) starts a core flow and waits for either
 //! its result or a request the browser must answer, whichever comes first.
 //! A request becomes the wire contract's "please sign this" response
 //! (`H-Nostr-Sign`, as 0.7's `src/http.ts` sends it); hext.js asks the
@@ -22,7 +22,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use maud::html;
 use satori_core::browser_signer::{BrowserOp, BrowserRequest, BrowserSigner};
-use satori_core::manager::ConnectRx;
+use satori_core::manager::{ConnectRx, PublishEvent, PublishRx};
 use tokio::sync::{Mutex, mpsc};
 
 use crate::pages::login;
@@ -52,6 +52,28 @@ struct Browser {
 pub enum Flow {
     /// A sign-in; `true` when the browser signs (an extension).
     Connect(ConnectRx, bool),
+    /// Publishing: following, muting, posting. The action says how its
+    /// result looks.
+    Publish(PublishRx, Render),
+}
+
+/// How a publishing action ends, for its page to show.
+pub enum Outcome {
+    /// Signed and held for the undo window; nothing is sent until it ends.
+    Held,
+    /// Sent, or there was nothing to change.
+    Done,
+    Failed(String),
+    Undone,
+    /// Still working when the page stopped waiting; it finishes anyway.
+    Slow,
+}
+
+pub type Render = Box<dyn FnOnce(&App, Outcome) -> Response + Send + Sync>;
+
+/// Start a publishing action and wait for it, carrying signer requests.
+pub async fn publish(app: &App, rx: PublishRx, render: Render) -> Response {
+    drive(app, Flow::Publish(rx, render)).await
 }
 
 impl Hub {
@@ -85,6 +107,8 @@ impl Hub {
 /// How a finished step ends the request.
 pub enum Step {
     Done(Response),
+    /// A publishing action finished; its page renders the outcome.
+    Ended(Outcome),
     /// A sign-in finished for this account.
     SignedIn(nostr::prelude::PublicKey),
     /// A sign-in now waits on the user (a code to scan, a page to open).
@@ -114,6 +138,11 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
             }
             step = step(&mut flow) => match step {
                 Some(Step::Done(res)) => return res,
+                Some(Step::Ended(outcome)) => {
+                    drop(requests);
+                    let Flow::Publish(_, render) = flow else { unreachable!("only publishing ends") };
+                    return render(app, outcome);
+                }
                 Some(Step::SignedIn(pk)) => {
                     drop(requests);
                     let browser = matches!(flow, Flow::Connect(_, true));
@@ -121,7 +150,7 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                 }
                 Some(Step::Wait { uri, auth_url }) => {
                     drop(requests);
-                    let Flow::Connect(rx, _) = flow;
+                    let Flow::Connect(rx, _) = flow else { unreachable!("only sign-ins wait") };
                     let page = login::waiting_page(uri.as_deref(), auth_url.as_deref());
                     *app.signer.waiting_login.lock().await = Some(login::Waiting { rx, uri, auth_url });
                     return page;
@@ -134,6 +163,7 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                         *app.signer.waiting_login.lock().await = Some(login::Waiting { rx, uri: None, auth_url: None });
                         login::still_waiting()
                     }
+                    Flow::Publish(_, render) => render(app, Outcome::Slow),
                 };
             }
         }
@@ -144,6 +174,15 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
 pub async fn step(flow: &mut Flow) -> Option<Step> {
     match flow {
         Flow::Connect(rx, _) => login::connect_step(rx.recv().await),
+        Flow::Publish(rx, _) => match rx.recv().await {
+            Some(PublishEvent::Held { .. }) => Some(Step::Ended(Outcome::Held)),
+            Some(PublishEvent::Committed { .. }) => Some(Step::Ended(Outcome::Done)),
+            Some(PublishEvent::Failed { error, .. }) => Some(Step::Ended(Outcome::Failed(error))),
+            Some(PublishEvent::Undone { .. }) => Some(Step::Ended(Outcome::Undone)),
+            Some(_) => None,
+            // The action ended without publishing: nothing needed changing.
+            None => Some(Step::Ended(Outcome::Done)),
+        },
     }
 }
 
@@ -228,7 +267,10 @@ pub async fn answer(State(app): State<Shared>, Path(id): Path<u64>, body: Bytes)
         None => return StatusCode::NOT_FOUND.into_response(),
     };
     signer.resolve(id, answer);
-    match app.signer.interrupted.lock().await.take() {
+    // Taken in its own statement: a guard in the match would stay locked
+    // while the flow runs, and its next request would wait on it forever.
+    let interrupted = app.signer.interrupted.lock().await.take();
+    match interrupted {
         Some(flow) => drive(&app, flow).await,
         // A request no page started: nothing to show.
         None => no_swap(),

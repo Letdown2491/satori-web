@@ -129,6 +129,57 @@ fn replying_to(ev: &Event, profiles: &HashMap<PublicKey, Profile>) -> Markup {
     }
 }
 
+/// A feed's posts, then what comes after them: the next page, which loads
+/// by itself as it nears the screen (a plain link without JavaScript), or
+/// the ensō at the end of history. `older` makes the next page's address.
+pub fn list(g: &Gathered, older: impl Fn(u64) -> String) -> Markup {
+    let oldest = g.notes.last().map(|e| e.created_at.as_secs());
+    let next = oldest.map(|until| {
+        // `until` includes its own second, so the posts this page ends on
+        // come again; the next page leaves them out.
+        let seen: Vec<String> = g
+            .notes
+            .iter()
+            .filter(|e| e.created_at.as_secs() == until)
+            .map(|e| e.id.to_hex()[..SEEN_ID].to_string())
+            .collect();
+        format!("{}&seen={}", older(until), seen.join(","))
+    });
+    html! {
+        @for ev in &g.notes { (card(ev, &g.profiles, Place::Feed)) }
+        @match (g.has_more, next) {
+            (Some(false), _) | (_, None) => (caught_up()),
+            (_, Some(next)) => {
+                div id="more" class="more" h-get=(next) h-trigger="intersect once root-margin:800px" h-target="#more" h-swap="outer" {
+                    a href=(next) { "Older posts" }
+                }
+            }
+        }
+    }
+}
+
+/// How much of an id a `seen` list keeps: plenty to tell posts apart.
+const SEEN_ID: usize = 16;
+
+/// Leave out the posts the previous page already showed (`list`'s `seen`).
+pub fn drop_seen(g: &mut Gathered, seen: Option<&str>) {
+    let Some(seen) = seen.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let seen: Vec<&str> = seen.split(',').filter(|s| s.len() == SEEN_ID).collect();
+    g.notes
+        .retain(|e| !seen.contains(&&e.id.to_hex()[..SEEN_ID]));
+}
+
+pub fn caught_up() -> Markup {
+    html! {
+        div class="caught-up" {
+            (render::enso(56))
+            p { "Caught up." }
+        }
+    }
+}
+
 pub fn note_id(id: &EventId) -> String {
     id.to_bech32().unwrap_or_else(|_| id.to_hex())
 }
@@ -150,6 +201,10 @@ pub fn people(notes: &[Event]) -> Vec<PublicKey> {
     out.dedup();
     out
 }
+
+/// How long a page waits on a read that answers all at once, after the
+/// core's relay read (4 s, `READ_BUDGET`) has had its time.
+pub const RELAY_READ: Duration = Duration::from_secs(6);
 
 /// After the first posts arrive, how long to wait for more before showing
 /// the page. The store answers first, at once; relays after.
@@ -234,4 +289,75 @@ pub fn parse_event_id(s: &str) -> Option<EventId> {
         return Some(n.event_id);
     }
     EventId::parse(s).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(keys: &Keys, at: u64, text: &str) -> Event {
+        keys.sign_event(UnsignedEvent::new(
+            keys.public_key(),
+            Timestamp::from(at),
+            Kind::TextNote,
+            vec![],
+            text,
+        ))
+        .unwrap()
+    }
+
+    /// The next page starts at the last page's oldest second, which it
+    /// includes: the posts already shown from that second are left out,
+    /// and a different post from the same second is kept.
+    #[test]
+    fn the_next_page_leaves_out_what_this_one_showed() {
+        let keys = Keys::generate();
+        let shown = vec![note(&keys, 200, "newer"), note(&keys, 100, "boundary")];
+        let page = Gathered {
+            notes: shown.clone(),
+            has_more: Some(true),
+            ..Default::default()
+        };
+        let html = list(&page, |u| format!("/?until={u}")).into_string();
+        let next = html
+            .split("h-get=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap()
+            .replace("&amp;", "&");
+        assert_eq!(
+            next,
+            format!("/?until=100&seen={}", &shown[1].id.to_hex()[..SEEN_ID])
+        );
+
+        let same_second = note(&keys, 100, "another post that second");
+        let mut following = Gathered {
+            notes: vec![
+                shown[1].clone(),
+                same_second.clone(),
+                note(&keys, 50, "older"),
+            ],
+            ..Default::default()
+        };
+        drop_seen(&mut following, next.split("seen=").nth(1));
+        let left: Vec<&str> = following.notes.iter().map(|e| e.content.as_str()).collect();
+        assert_eq!(left, ["another post that second", "older"]);
+    }
+
+    #[test]
+    fn the_end_of_history_is_the_enso() {
+        let keys = Keys::generate();
+        let last = Gathered {
+            notes: vec![note(&keys, 10, "first ever")],
+            has_more: Some(false),
+            ..Default::default()
+        };
+        let html = list(&last, |u| format!("/?until={u}")).into_string();
+        assert!(
+            html.contains("Caught up.") && !html.contains("id=\"more\""),
+            "{html}"
+        );
+    }
 }
