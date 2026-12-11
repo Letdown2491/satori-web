@@ -205,6 +205,24 @@ async fn home(State(app): State<Shared>) -> Response {
     if app.core.pubkey().is_none() {
         return Redirect::to("/login").into_response();
     }
+    render_home(&app).await
+}
+
+/// After signing in: the home page, swapped in for the whole body. hext.js
+/// posts the signed challenge with fetch, which follows a redirect without
+/// telling the page, so the page would stay on the sign-in form (the
+/// TypeScript app's LAND_ON_FEED, src/routes/common.ts).
+async fn land_on_home(app: &App) -> Response {
+    let mut res = render_home(app).await;
+    let h = res.headers_mut();
+    h.insert("H-Push-Url", HeaderValue::from_static("/"));
+    h.insert("H-Retarget", HeaderValue::from_static("body"));
+    h.insert("H-Reselect", HeaderValue::from_static("body"));
+    h.insert("H-Reswap", HeaderValue::from_static("inner"));
+    res
+}
+
+async fn render_home(app: &App) -> Response {
     let kinds = satori_core::store::visible_kinds();
     // The first load arms the core's background work, as desktop's first
     // feed does; later loads refresh.
@@ -474,7 +492,11 @@ async fn drive(app: &App, mut flow: Flow) -> Response {
                 *app.flow.lock().await = Some(flow);
                 return carry(app, req);
             }
-            step = step(&mut flow) => if let Some(res) = step { return res; },
+            step = step(&mut flow) => match step {
+                Some(Step::Landed) => return land_on_home(app).await,
+                Some(Step::Done(res)) => return res,
+                None => {}
+            },
             _ = &mut stop => {
                 return fragment(html! { p class="notice" { "Still working. Reload in a moment to see the result." } });
             }
@@ -482,12 +504,23 @@ async fn drive(app: &App, mut flow: Flow) -> Response {
     }
 }
 
+enum Step {
+    Done(Response),
+    /// Signed in: show the home page.
+    Landed,
+}
+
 /// One event from the action; `Some` when it's finished.
-async fn step(flow: &mut Flow) -> Option<Response> {
+async fn step(flow: &mut Flow) -> Option<Step> {
+    step_inner(flow).await
+}
+
+async fn step_inner(flow: &mut Flow) -> Option<Step> {
+    use Step::Done;
     match flow {
         Flow::Connect(rx) => match rx.recv().await {
-            Some(ConnectEvent::Approved(_)) => Some(Redirect::to("/").into_response()),
-            Some(ConnectEvent::AuthUrl(url)) => Some(page(
+            Some(ConnectEvent::Approved(_)) => Some(Step::Landed),
+            Some(ConnectEvent::AuthUrl(url)) => Some(Done(page(
                 "Approve",
                 false,
                 html! {
@@ -496,43 +529,45 @@ async fn step(flow: &mut Flow) -> Option<Response> {
                         a class="ext-signin" href=(url) target="_blank" rel="noopener noreferrer" { "Open your signer to approve" }
                     }
                 },
-            )),
-            Some(ConnectEvent::Failed(e)) => Some(page("Sign in", false, login_form(Some(&e)))),
-            Some(ConnectEvent::RelayScreened(_)) => Some(page(
+            ))),
+            Some(ConnectEvent::Failed(e)) => {
+                Some(Done(page("Sign in", false, login_form(Some(&e)))))
+            }
+            Some(ConnectEvent::RelayScreened(_)) => Some(Done(page(
                 "Sign in",
                 false,
                 login_form(Some(
                     "That bunker uses a private-network relay, which Satori doesn't dial.",
                 )),
-            )),
+            ))),
             Some(_) => None,
-            None => Some(page(
+            None => Some(Done(page(
                 "Sign in",
                 false,
                 login_form(Some("The sign-in stopped. Try again.")),
-            )),
+            ))),
         },
         Flow::Publish(rx) => match rx.recv().await {
             Some(PublishEvent::Held {
                 token, hold_secs, ..
-            }) => Some(fragment(html! {
+            }) => Some(Done(fragment(html! {
                 p class="notice" {
                     "Posting in " (hold_secs) " seconds. "
                     form action={ "/undo/" (token) } method="post" h-post h-target="#compose-status" h-swap="inner" h-push-url="false" {
                         button type="submit" { "Undo" }
                     }
                 }
-            })),
+            }))),
             Some(PublishEvent::Committed { .. }) => {
-                Some(fragment(html! { p class="notice" { "Posted." } }))
+                Some(Done(fragment(html! { p class="notice" { "Posted." } })))
             }
             Some(PublishEvent::Failed { error, .. }) => {
-                Some(fragment(html! { p class="notice error" { (error) } }))
+                Some(Done(fragment(html! { p class="notice error" { (error) } })))
             }
             Some(_) => None,
-            None => Some(fragment(
+            None => Some(Done(fragment(
                 html! { p class="notice error" { "Posting stopped unexpectedly." } },
-            )),
+            ))),
         },
     }
 }
