@@ -76,6 +76,14 @@ fn main() {
         .route("/settings/mute-rule", post(pages::settings::mute_rule))
         .route("/settings/theme", post(pages::settings::set_theme))
         .route("/notifications/dot", get(pages::notifications::dot))
+        .route("/messages", get(pages::messages::page))
+        .route("/messages/to", get(pages::messages::to))
+        .route("/messages/dot", get(pages::messages::dot))
+        .route(
+            "/m/{id}",
+            get(pages::messages::thread).post(pages::messages::send),
+        )
+        .route("/settings/dm-relays", post(pages::settings::dm_relays))
         .route("/e/{id}", get(pages::thread::page))
         .route("/p/{id}", get(pages::profile::page))
         .route("/p/{id}/posts", get(pages::profile::posts_fragment))
@@ -109,7 +117,11 @@ fn main() {
             post(pages::compose::cancel_scheduled),
         )
         .route("/signer/next", get(signer::next))
-        .route("/signer/{id}", post(signer::answer))
+        // A batch answer carries a mailbox of decrypted messages.
+        .route(
+            "/signer/{id}",
+            post(signer::answer).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
+        )
         .route("/img", get(render::img))
         .route("/assets/{*path}", get(assets::serve))
         .layer(axum::middleware::from_fn_with_state(
@@ -127,7 +139,8 @@ fn main() {
         .build()
         .expect("runtime")
         .block_on(async move {
-            pages::notifications::watch(watched);
+            pages::notifications::watch(Arc::clone(&watched));
+            pages::messages::watch(watched);
             let listener = match tokio::net::TcpListener::bind(&addr).await {
                 Ok(l) => l,
                 Err(e) => {

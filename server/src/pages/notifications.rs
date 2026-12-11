@@ -347,7 +347,11 @@ fn row(
 /// The dot beside Notifications, polled by the page so it lights without
 /// a reload.
 pub async fn dot(State(app): State<Shared>) -> Response {
-    shell::fragment(shell::notif_dots(app.notif_unread.load(Ordering::SeqCst)))
+    // Messages' dot rides the same poll.
+    shell::fragment(maud::html! {
+        (shell::notif_dots(app.notif_unread.load(Ordering::SeqCst)))
+        (shell::dm_dots(app.core.dm_unread()))
+    })
 }
 
 #[cfg(test)]

@@ -142,6 +142,7 @@ fn header(
                 (render::avatar(Some(&pk), profile, "lg"))
                 div class="profile-actions" {
                     @if me != Some(pk) {
+                        a class="button" href={ "/m/" (render::npub(&pk)) } { "Message" }
                         (follow_button(&link, app.core.is_following(&pk), None))
                         details class="more-menu" h-dismiss {
                             summary aria-label={ "More about " (name) } { "⋮" }

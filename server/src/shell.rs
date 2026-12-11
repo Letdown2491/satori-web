@@ -19,6 +19,7 @@ pub enum Nav {
     Home,
     NewPost,
     Notifications,
+    Messages,
     None,
 }
 
@@ -139,6 +140,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
     let flash = app.flash.lock().unwrap().take();
     let unread =
         nav != Nav::Notifications && app.notif_unread.load(std::sync::atomic::Ordering::SeqCst);
+    let dm_unread = app.core.dm_unread();
     let you = html! {
         details class="you" {
             summary aria-label="Your menu" { (avatar) span class="you-name" { (name) } }
@@ -168,6 +170,9 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                             a href="/notifications" aria-current=[current(Nav::Notifications)] {
                                 (icon(Icon::Bell)) "Notifications" (dot("dot-side", unread, false))
                             }
+                            a href="/messages" aria-current=[current(Nav::Messages)] {
+                                (icon(Icon::Mail)) "Messages" (dot("dm-dot-side", dm_unread, false))
+                            }
                         }
                         a class="button primary new-post" href="/new" aria-current=[current(Nav::NewPost)] { "New post" }
                     }
@@ -192,6 +197,9 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                     a class="new-post" href="/new" aria-current=[current(Nav::NewPost)] { (icon(Icon::Plus)) "New post" }
                     a href="/notifications" aria-current=[current(Nav::Notifications)] {
                         span class="tab-icon" { (icon(Icon::Bell)) (dot("dot-tab", unread, false)) } "Notifications"
+                    }
+                    a href="/messages" aria-current=[current(Nav::Messages)] {
+                        span class="tab-icon" { (icon(Icon::Mail)) (dot("dm-dot-tab", dm_unread, false)) } "Messages"
                     }
                 }
                 // The dot lights without a reload.
@@ -224,6 +232,7 @@ pub enum Icon {
     Repost,
     Bookmark,
     Dots,
+    Mail,
 }
 
 pub fn icon(which: Icon) -> Markup {
@@ -241,6 +250,9 @@ pub fn icon(which: Icon) -> Markup {
         }
         Icon::Bookmark => "M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z",
         Icon::Dots => "M12 5h.01M12 12h.01M12 19h.01",
+        Icon::Mail => {
+            "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 6.5 12 13l8.5-6.5"
+        }
     };
     html! { svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(path) {} } }
 }
@@ -258,6 +270,11 @@ fn dot(id: &str, unread: bool, oob: bool) -> Markup {
 /// Both dots, for the poll that lights them without a reload.
 pub fn notif_dots(unread: bool) -> Markup {
     html! { (dot("dot-side", unread, true)) (dot("dot-tab", unread, true)) }
+}
+
+/// The dots on Messages, the same way.
+pub fn dm_dots(unread: bool) -> Markup {
+    html! { (dot("dm-dot-side", unread, true)) (dot("dm-dot-tab", unread, true)) }
 }
 
 /// Raw markup for a QR code, drawn on the server (no script).

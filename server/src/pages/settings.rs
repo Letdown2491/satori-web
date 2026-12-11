@@ -1,7 +1,7 @@
 //! Settings (#10), grouped as design.md names them: Account, Feed,
 //! Relays, Wallet, Appearance, Privacy, About, leaving out the groups
 //! that have nothing in them yet. 0.8.0 has Account, Feed, Appearance and
-//! About; Relays and Wallet arrive with 0.9.0's relay and wallet work.
+//! About; 0.9.0 adds Relays (message relays first) and Wallet.
 //!
 //! Each change is a plain form that comes back to this page with a
 //! notice saying what happened.
@@ -92,6 +92,14 @@ pub async fn page(State(app): State<Shared>) -> Response {
     let words = satori_core::filter::words();
     let hashtags = satori_core::filter::hashtags();
     let theme = theme();
+    let dm_relays = {
+        let mut rx = app.core.dm_relays();
+        tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    };
     let body = html! {
         div class="settings" {
             section aria-labelledby="s-account" {
@@ -139,6 +147,19 @@ pub async fn page(State(app): State<Shared>) -> Response {
                 }
                 (rules("Muted words", "word", &words, "A word or phrase"))
                 (rules("Muted hashtags", "hashtag", &hashtags, "#hashtag"))
+            }
+
+            section aria-labelledby="s-relays" {
+                h2 id="s-relays" class="settings-group" { "Relays" }
+                h3 class="settings-label" { "Message relays" }
+                p class="settings-hint pad" {
+                    "Where people send you direct messages. Without any, Satori uses your read relays, but other apps may not find you."
+                }
+                form class="settings-row stack" method="post" action="/settings/dm-relays" {
+                    label for="dm-relays" class="visually-hidden" { "Message relays, one per line" }
+                    textarea id="dm-relays" name="relays" rows="3" placeholder="wss://relay.example.com" { (dm_relays.join("\n")) }
+                    button { "Save" }
+                }
             }
 
             section aria-labelledby="s-appearance" {
@@ -277,6 +298,30 @@ pub async fn mute_rule(State(app): State<Shared>, Form(f): Form<RuleForm>) -> Re
     };
     let rx = app.core.set_mute_rule(rule, value, f.add);
     let render: signer::Render = Box::new(move |app, outcome| back(app, outcome, done, &what));
+    signer::publish(&app, rx, render).await
+}
+
+#[derive(Deserialize)]
+pub struct DmRelaysForm {
+    relays: String,
+}
+
+/// Publish your message relays (kind 10050), one per line.
+pub async fn dm_relays(State(app): State<Shared>, Form(f): Form<DmRelaysForm>) -> Response {
+    let urls: Vec<String> = f
+        .relays
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|u| !u.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let done = if urls.is_empty() {
+        "Message relays cleared.".to_string()
+    } else {
+        "Message relays saved.".to_string()
+    };
+    let rx = app.core.set_dm_relays(urls);
+    let render: signer::Render =
+        Box::new(move |app, outcome| back(app, outcome, done, "save your message relays"));
     signer::publish(&app, rx, render).await
 }
 

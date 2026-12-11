@@ -21,7 +21,9 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use satori_core::browser_signer::{BrowserOp, BrowserRequest, BrowserSigner};
-use satori_core::manager::{ConnectRx, PublishEvent, PublishRx, ScheduleEvent, WalletResultRx};
+use satori_core::manager::{
+    ConnectRx, DmEvent, PublishEvent, PublishRx, ScheduleEvent, WalletResultRx,
+};
 use satori_core::wallet::WalletEvent;
 use tokio::sync::{Mutex, mpsc};
 
@@ -59,6 +61,8 @@ pub enum Flow {
     Schedule(mpsc::UnboundedReceiver<ScheduleEvent>, Render),
     /// A zap: its request is signed, then the wallet pays.
     Zap(WalletResultRx, Render),
+    /// Opening new direct messages: the browser decrypts them in batches.
+    Dms(mpsc::UnboundedReceiver<DmEvent>, Render),
 }
 
 /// How a publishing action ends, for its page to show.
@@ -92,6 +96,11 @@ pub async fn publish(app: &App, rx: PublishRx, render: Render) -> Response {
 /// Start a zap and wait for the wallet's answer, carrying signer requests.
 pub async fn zap(app: &App, rx: WalletResultRx, render: Render) -> Response {
     drive(app, Flow::Zap(rx, render)).await
+}
+
+/// Open new direct messages and wait for it, carrying the decrypt requests.
+pub async fn dms(app: &App, rx: mpsc::UnboundedReceiver<DmEvent>, render: Render) -> Response {
+    drive(app, Flow::Dms(rx, render)).await
 }
 
 /// Start scheduling a post and wait for it, carrying signer requests.
@@ -172,7 +181,11 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                 Some(Step::Done(res)) => return res,
                 Some(Step::Ended(outcome)) => {
                     drop(requests);
-                    let (Flow::Publish(_, render) | Flow::Schedule(_, render) | Flow::Zap(_, render)) = flow else {
+                    let (Flow::Publish(_, render)
+                    | Flow::Schedule(_, render)
+                    | Flow::Zap(_, render)
+                    | Flow::Dms(_, render)) = flow
+                    else {
                         unreachable!("only publishing ends")
                     };
                     return render(app, outcome);
@@ -202,9 +215,10 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                         *app.signer.waiting_login.lock().await = Some(login::Waiting { rx, uri: None, auth_url: None });
                         login::still_waiting()
                     }
-                    Flow::Publish(_, render) | Flow::Schedule(_, render) | Flow::Zap(_, render) => {
-                        render(app, Outcome::Slow)
-                    }
+                    Flow::Publish(_, render)
+                    | Flow::Schedule(_, render)
+                    | Flow::Zap(_, render)
+                    | Flow::Dms(_, render) => render(app, Outcome::Slow),
                 };
             }
         }
@@ -239,6 +253,13 @@ pub async fn step(flow: &mut Flow) -> Option<Step> {
                 "The zap stopped before the wallet answered.".into(),
             ))),
         },
+        // The conversations come twice, from memory and after the sync;
+        // the page shows the mailbox once the sync ends.
+        Flow::Dms(rx, _) => match rx.recv().await {
+            Some(DmEvent::Failed(error)) => Some(Step::Ended(Outcome::Failed(error))),
+            Some(DmEvent::Conversations(_)) => None,
+            None => Some(Step::Ended(Outcome::Done)),
+        },
         Flow::Schedule(rx, _) => match rx.recv().await {
             Some(ScheduleEvent::Scheduled { scheduled_at, .. }) => {
                 Some(Step::Ended(Outcome::Scheduled { at: scheduled_at }))
@@ -272,11 +293,55 @@ fn carry(app: &App, req: BrowserRequest) -> Response {
             "nip44_decrypt",
             serde_json::json!({ "pubkey": peer.to_hex(), "ciphertext": payload }),
         ),
+        BrowserOp::Nip04Decrypt { peer, payload } => (
+            "nip04_decrypt",
+            serde_json::json!({ "pubkey": peer.to_hex(), "ciphertext": payload }),
+        ),
+        BrowserOp::Nip44DecryptBatch(items) => ("nip44_decrypt_batch", batch_body(items)),
+        BrowserOp::Nip04DecryptBatch(items) => ("nip04_decrypt_batch", batch_body(items)),
     };
     if let Some(b) = app.signer.browser.lock().unwrap().as_mut() {
         b.ops.insert(req.id, method);
     }
     sign_request(&format!("/signer/{}", req.id), method, &body)
+}
+
+/// A batch request's body, as hext.js's `*_batch` methods take it.
+fn batch_body(items: &[(nostr::prelude::PublicKey, String)]) -> serde_json::Value {
+    serde_json::json!({
+        "items": items
+            .iter()
+            .map(|(peer, payload)| serde_json::json!({ "pubkey": peer.to_hex(), "ciphertext": payload }))
+            .collect::<Vec<_>>(),
+    })
+}
+
+/// Read the browser's answer to a request of `method`: a signed event as
+/// it is, a batch as its results array, anything else as its result.
+fn read_answer(method: &str, text: String) -> Result<String, String> {
+    if method == "sign_event" {
+        return Ok(text);
+    }
+    let v: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "the browser's answer wasn't JSON".to_owned())?;
+    if method.ends_with("_batch") {
+        return match v.get("results") {
+            Some(r @ serde_json::Value::Array(_)) => Ok(r.to_string()),
+            _ => Err(v
+                .get("error")
+                .and_then(|e| e.as_str())
+                .unwrap_or("the browser sent no results")
+                .to_owned()),
+        };
+    }
+    match (
+        v.get("result").and_then(|r| r.as_str()),
+        v.get("error").and_then(|e| e.as_str()),
+    ) {
+        (Some(r), _) => Ok(r.to_owned()),
+        (None, Some(e)) => Err(e.to_owned()),
+        _ => Err("the browser sent no result".to_owned()),
+    }
 }
 
 /// The wire contract's "please sign this" (0.7's `sendSignRequest`): the
@@ -316,21 +381,10 @@ pub async fn answer(State(app): State<Shared>, Path(id): Path<u64>, body: Bytes)
         (Arc::clone(&b.signer), b.ops.remove(&id))
     };
     let text = String::from_utf8_lossy(&body).into_owned();
-    let answer = match method {
-        Some("sign_event") => Ok(text),
-        Some(_) => match serde_json::from_str::<serde_json::Value>(&text) {
-            Ok(v) => match (
-                v.get("result").and_then(|r| r.as_str()),
-                v.get("error").and_then(|e| e.as_str()),
-            ) {
-                (Some(r), _) => Ok(r.to_owned()),
-                (None, Some(e)) => Err(e.to_owned()),
-                _ => Err("the browser sent no result".to_owned()),
-            },
-            Err(_) => Err("the browser's answer wasn't JSON".to_owned()),
-        },
-        None => return StatusCode::NOT_FOUND.into_response(),
+    let Some(method) = method else {
+        return StatusCode::NOT_FOUND.into_response();
     };
+    let answer = read_answer(method, text);
     signer.resolve(id, answer);
     // Taken in its own statement: a guard in the match would stay locked
     // while the flow runs, and its next request would wait on it forever.
@@ -362,4 +416,24 @@ pub fn no_swap() -> Response {
     res.headers_mut()
         .insert("H-Reswap", HeaderValue::from_static("none"));
     res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_answer;
+
+    #[test]
+    fn a_batch_answer_hands_the_core_its_results() {
+        let got = read_answer(
+            "nip44_decrypt_batch",
+            r#"{"results":[{"ok":true,"value":"hi"},{"ok":false}]}"#.into(),
+        );
+        assert_eq!(got.unwrap(), r#"[{"ok":true,"value":"hi"},{"ok":false}]"#);
+        assert!(read_answer("nip04_decrypt_batch", r#"{"error":"denied"}"#.into()).is_err());
+        assert_eq!(
+            read_answer("nip04_decrypt", r#"{"result":"x"}"#.into()).unwrap(),
+            "x"
+        );
+        assert_eq!(read_answer("sign_event", "{}".into()).unwrap(), "{}");
+    }
 }
