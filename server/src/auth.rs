@@ -35,13 +35,13 @@ const COOKIE: &str = "satori_sid";
 /// Thirty days, renewed each time the browser signs in.
 const SESSION_DAYS: u64 = 30;
 
-fn data_file(name: &str) -> PathBuf {
+pub fn data_file(name: &str) -> PathBuf {
     satori_core::config::data_dir().join(name)
 }
 
 /// Write a small file readable only by this user: a fresh 0600 file renamed
 /// over the old one, so a planted link is never followed.
-fn write_private(path: &PathBuf, text: &str) -> std::io::Result<()> {
+pub fn write_private(path: &PathBuf, text: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

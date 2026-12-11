@@ -112,7 +112,7 @@ pub fn bare(title: &str, body: Markup) -> Response {
 pub fn bare_with(title: &str, head_extra: Option<Markup>, body: Markup) -> Response {
     let page = html! {
         (DOCTYPE)
-        html lang="en" {
+        html lang="en" data-theme=[crate::pages::settings::theme().attr()] {
             (head(title, head_extra))
             body h-boost {
                 div id="progress" aria-hidden="true" {}
@@ -156,7 +156,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
     };
     let page = html! {
         (DOCTYPE)
-        html lang="en" {
+        html lang="en" data-theme=[crate::pages::settings::theme().attr()] {
             (head(title, None))
             body h-boost {
                 div id="progress" aria-hidden="true" {}

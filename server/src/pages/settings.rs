@@ -1,0 +1,293 @@
+//! Settings (#10), grouped as design.md names them: Account, Feed,
+//! Relays, Wallet, Appearance, Privacy, About, leaving out the groups
+//! that have nothing in them yet. 0.8.0 has Account, Feed, Appearance and
+//! About; Relays and Wallet arrive with 0.9.0's relay and wallet work.
+//!
+//! Each change is a plain form that comes back to this page with a
+//! notice saying what happened.
+
+use std::sync::RwLock;
+
+use axum::extract::{Form, State};
+use axum::response::{IntoResponse, Redirect, Response};
+use maud::{Markup, html};
+use nostr::prelude::*;
+use satori_core::manager::MuteRule;
+use serde::{Deserialize, Serialize};
+
+use crate::auth::{data_file, write_private};
+use crate::render;
+use crate::shell::{self, Nav};
+use crate::signer::{self, Outcome};
+use crate::state::{App, Flash, Shared};
+
+const PREFS_FILE: &str = "web-prefs.json";
+const SOURCE: &str = "https://github.com/Letdown2491/satori-web";
+
+/// Light, dark, or whatever the device prefers. It's the server's
+/// setting, so it follows you to every browser you sign in from.
+#[derive(Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    /// The page's `data-theme`; none follows the device.
+    pub fn attr(self) -> Option<&'static str> {
+        match self {
+            Theme::System => None,
+            Theme::Light => Some("light"),
+            Theme::Dark => Some("dark"),
+        }
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Prefs {
+    #[serde(default)]
+    theme: Theme,
+}
+
+static THEME: RwLock<Option<Theme>> = RwLock::new(None);
+
+/// The theme every page draws with, read from the data folder once.
+pub fn theme() -> Theme {
+    if let Some(t) = *THEME.read().unwrap() {
+        return t;
+    }
+    let t = std::fs::read_to_string(data_file(PREFS_FILE))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Prefs>(&s).ok())
+        .unwrap_or_default()
+        .theme;
+    *THEME.write().unwrap() = Some(t);
+    t
+}
+
+fn save_theme(t: Theme) -> std::io::Result<()> {
+    write_private(
+        &data_file(PREFS_FILE),
+        &serde_json::to_string(&Prefs { theme: t }).unwrap(),
+    )?;
+    *THEME.write().unwrap() = Some(t);
+    Ok(())
+}
+
+pub async fn page(State(app): State<Shared>) -> Response {
+    let me = app.core.pubkey();
+    let profile = me.and_then(|pk| app.core.profile_of(&pk));
+    let mut muted = app.core.mutes();
+    // Names from the cache; any it lacks are fetched for next time.
+    let _ = app.core.ensure_profiles(muted.clone());
+    let profiles: std::collections::HashMap<PublicKey, satori_core::manager::Profile> = muted
+        .iter()
+        .filter_map(|pk| app.core.profile_of(pk).map(|p| (*pk, p)))
+        .collect();
+    muted.sort_by_key(|pk| render::name(pk, &profiles).to_lowercase());
+    let words = satori_core::filter::words();
+    let hashtags = satori_core::filter::hashtags();
+    let theme = theme();
+    let body = html! {
+        div class="settings" {
+            section aria-labelledby="s-account" {
+                h2 id="s-account" class="settings-group" { "Account" }
+                @if let Some(pk) = me {
+                    div class="settings-row who" {
+                        a href={ "/p/" (render::npub(&pk)) } aria-hidden="true" tabindex="-1" {
+                            (render::avatar(Some(&pk), profile.as_ref(), ""))
+                        }
+                        div {
+                            p class="settings-name" { a href={ "/p/" (render::npub(&pk)) } { (profile.as_ref().map(|p| p.display()).filter(|n| !n.is_empty()).unwrap_or_else(|| render::short_key(&pk))) } }
+                            p class="settings-key" { code { (render::npub(&pk)) } }
+                        }
+                    }
+                }
+                div class="settings-row" {
+                    div {
+                        p { "Signer" }
+                        p class="settings-hint" {
+                            @if app.signer.in_browser() { "Your browser extension signs for you." }
+                            @else { "Your signer app signs for you, through a bunker link." }
+                        }
+                    }
+                }
+                div class="settings-row" {
+                    p { "Sign out of Satori on every browser." }
+                    form method="post" action="/logout" { button { "Sign out" } }
+                }
+            }
+
+            section aria-labelledby="s-feed" {
+                h2 id="s-feed" class="settings-group" { "Feed" }
+                h3 class="settings-label" { "Muted accounts" }
+                @if muted.is_empty() {
+                    p class="settings-hint pad" { "None yet. Mute someone from the ⋮ menu on their profile." }
+                }
+                @for pk in &muted {
+                    div class="settings-row" {
+                        a href={ "/p/" (render::npub(pk)) } { (render::name(pk, &profiles)) }
+                        form method="post" action="/settings/unmute" {
+                            input type="hidden" name="who" value=(pk.to_hex());
+                            button class="quiet" { "Unmute" }
+                        }
+                    }
+                }
+                (rules("Muted words", "word", &words, "A word or phrase"))
+                (rules("Muted hashtags", "hashtag", &hashtags, "#hashtag"))
+            }
+
+            section aria-labelledby="s-appearance" {
+                h2 id="s-appearance" class="settings-group" { "Appearance" }
+                form method="post" action="/settings/theme" class="settings-row" {
+                    fieldset class="theme-choice" {
+                        legend { "Theme" }
+                        @for (value, label) in [(Theme::System, "Match my device"), (Theme::Light, "Light"), (Theme::Dark, "Dark")] {
+                            @let v = serde_json::to_value(value).unwrap();
+                            label {
+                                input type="radio" name="theme" value=(v.as_str().unwrap_or_default()) checked[theme == value];
+                                " " (label)
+                            }
+                        }
+                    }
+                    button { "Save" }
+                }
+            }
+
+            section aria-labelledby="s-about" {
+                h2 id="s-about" class="settings-group" { "About" }
+                div class="settings-row" {
+                    div {
+                        p { "Satori for the web " (env!("CARGO_PKG_VERSION")) }
+                        p class="settings-hint" { "Free software under the MIT license. It runs on satori-core, the engine Satori for desktop uses." }
+                    }
+                }
+                div class="settings-row" {
+                    a href=(SOURCE) target="_blank" rel="noopener noreferrer" { "Source code" }
+                }
+            }
+        }
+    };
+    shell::page(&app, "Settings", Nav::None, body)
+}
+
+fn rules(title: &str, rule: &str, values: &[String], placeholder: &str) -> Markup {
+    html! {
+        h3 class="settings-label" { (title) }
+        @for v in values {
+            div class="settings-row" {
+                span { @if rule == "hashtag" { "#" } (v) }
+                form method="post" action="/settings/mute-rule" {
+                    input type="hidden" name="rule" value=(rule);
+                    input type="hidden" name="value" value=(v);
+                    input type="hidden" name="add" value="false";
+                    button class="quiet" aria-label={ "Remove " (v) } { "Remove" }
+                }
+            }
+        }
+        form method="post" action="/settings/mute-rule" class="settings-row add-rule" {
+            input type="hidden" name="rule" value=(rule);
+            input type="hidden" name="add" value="true";
+            label class="visually-hidden" for={ "add-" (rule) } { "Add to " (title.to_lowercase()) }
+            input id={ "add-" (rule) } type="text" name="value" required placeholder=(placeholder) autocomplete="off";
+            button { "Add" }
+        }
+    }
+}
+
+/// Back to Settings, with the notice saying what happened.
+fn back(app: &App, outcome: Outcome, done: String, what: &str) -> Response {
+    match outcome {
+        Outcome::Done => app.flash(Flash::Ok(done)),
+        Outcome::Failed(e) => app.flash(Flash::Error(format!("Couldn't {what}. {e}"))),
+        Outcome::Slow => app.flash(Flash::Ok(
+            "Still saving. Your signer or the relays are slow; it finishes in the background."
+                .into(),
+        )),
+        Outcome::Undone | Outcome::Held { .. } | Outcome::Scheduled { .. } => {}
+    }
+    shell::whole_page(Redirect::to("/settings").into_response(), "/settings")
+}
+
+#[derive(Deserialize)]
+pub struct UnmuteForm {
+    who: String,
+}
+
+pub async fn unmute(State(app): State<Shared>, Form(f): Form<UnmuteForm>) -> Response {
+    let Ok(pk) = PublicKey::parse(&f.who) else {
+        app.flash(Flash::Error("That isn't an account.".into()));
+        return shell::whole_page(Redirect::to("/settings").into_response(), "/settings");
+    };
+    let name = app
+        .core
+        .profile_of(&pk)
+        .map(|p| p.display())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| render::short_key(&pk));
+    let rx = app.core.set_muted(pk, false);
+    let render: signer::Render = Box::new(move |app, outcome| {
+        back(
+            app,
+            outcome,
+            format!("You unmuted {name}."),
+            &format!("unmute {name}"),
+        )
+    });
+    signer::publish(&app, rx, render).await
+}
+
+#[derive(Deserialize)]
+pub struct RuleForm {
+    rule: String,
+    value: String,
+    add: bool,
+}
+
+pub async fn mute_rule(State(app): State<Shared>, Form(f): Form<RuleForm>) -> Response {
+    let rule = match f.rule.as_str() {
+        "word" => MuteRule::Word,
+        "hashtag" => MuteRule::Hashtag,
+        _ => {
+            app.flash(Flash::Error("That isn't something Satori can mute.".into()));
+            return shell::whole_page(Redirect::to("/settings").into_response(), "/settings");
+        }
+    };
+    let value = f.value.trim().trim_start_matches('#').to_string();
+    if value.is_empty() {
+        app.flash(Flash::Error("Write what to mute first.".into()));
+        return shell::whole_page(Redirect::to("/settings").into_response(), "/settings");
+    }
+    let shown = if f.rule == "hashtag" {
+        format!("#{value}")
+    } else {
+        format!("\u{201c}{value}\u{201d}")
+    };
+    let (done, what) = if f.add {
+        (format!("Muted {shown}."), format!("mute {shown}"))
+    } else {
+        (
+            format!("{shown} is no longer muted."),
+            format!("unmute {shown}"),
+        )
+    };
+    let rx = app.core.set_mute_rule(rule, value, f.add);
+    let render: signer::Render = Box::new(move |app, outcome| back(app, outcome, done, &what));
+    signer::publish(&app, rx, render).await
+}
+
+#[derive(Deserialize)]
+pub struct ThemeForm {
+    theme: Theme,
+}
+
+pub async fn set_theme(State(app): State<Shared>, Form(f): Form<ThemeForm>) -> Response {
+    match save_theme(f.theme) {
+        Ok(()) => app.flash(Flash::Ok("Theme saved.".into())),
+        Err(e) => app.flash(Flash::Error(format!("Couldn't save the theme. {e}"))),
+    }
+    shell::whole_page(Redirect::to("/settings").into_response(), "/settings")
+}

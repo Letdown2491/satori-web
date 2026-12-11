@@ -69,6 +69,25 @@ pub fn card(
         && (shown.content.chars().count() > LONG_CHARS
             || shown.content.lines().count() > LONG_LINES);
     let fold_id = format!("more-{}", &shown.id.to_hex()[..12]);
+    // What the core's filter holds back (muted words, hashtags, threads,
+    // spam signals), on the surfaces that carry buttons; a preview shows
+    // what the reader asked for.
+    let held = mine
+        .and_then(|_| satori_core::filter::judge(&shown))
+        .map(|r| r.label());
+    let body = html! {
+        @if long {
+            // A checkbox and its label: works without JavaScript.
+            div class="fold" {
+                input type="checkbox" class="fold-toggle visually-hidden" id=(fold_id);
+                div class="content" { (render::content(&shown.content, profiles)) }
+                label for=(fold_id) class="fold-more" { "Show more" }
+            }
+        } @else {
+            div class="content" { (render::content(&shown.content, profiles)) }
+        }
+        @if let Some(m) = mine { (actions::bar(&shown, m)) }
+    };
     html! {
         article class={ "post" @if opened { " opened" } } id=(actions::post_dom_id(&shown.id)) {
             a href=(profile_link) aria-hidden="true" tabindex="-1" {
@@ -90,17 +109,16 @@ pub fn card(
                     }
                     @if let Some(m) = mine { (actions::post_menu(&shown, m)) }
                 }
-                @if long {
-                    // A checkbox and its label: works without JavaScript.
-                    div class="fold" {
-                        input type="checkbox" class="fold-toggle visually-hidden" id=(fold_id);
-                        div class="content" { (render::content(&shown.content, profiles)) }
-                        label for=(fold_id) class="fold-more" { "Show more" }
+                @if let Some(reason) = &held {
+                    // Held by a mute or a spam signal: the reason, and the
+                    // post behind Show (design.md, D110).
+                    details class="veil" {
+                        summary { span { "Hidden: " (reason) } span class="veil-show" { "Show" } }
+                        (body)
                     }
                 } @else {
-                    div class="content" { (render::content(&shown.content, profiles)) }
+                    (body)
                 }
-                @if let Some(m) = mine { (actions::bar(&shown, m)) }
             }
         }
     }

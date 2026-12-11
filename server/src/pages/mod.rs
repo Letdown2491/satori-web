@@ -7,4 +7,5 @@ pub mod login;
 pub mod notifications;
 pub mod post;
 pub mod profile;
+pub mod settings;
 pub mod thread;
