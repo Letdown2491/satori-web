@@ -127,10 +127,7 @@ pub struct BunkerForm {
 pub async fn bunker(State(app): State<Shared>, Form(f): Form<BunkerForm>) -> Response {
     let uri = f.uri.trim().to_owned();
     if !uri.starts_with("bunker://") {
-        return shell::bare(
-            "Sign in",
-            form(Some("That isn't a bunker link. It starts with bunker://.")),
-        );
+        return refused("That isn't a bunker link. It starts with bunker://.");
     }
     signer::drive(&app, Flow::Connect(app.core.connect_bunker(uri), false)).await
 }
@@ -153,9 +150,9 @@ pub async fn nostrconnect(State(app): State<Shared>) -> Response {
             }
             Ok(Some(ConnectEvent::Waiting)) => continue,
             Ok(Some(ConnectEvent::Failed(e))) => {
-                return shell::bare("Sign in", form(Some(&format!("Couldn't make a code. {e}"))));
+                return refused(&format!("Couldn't make a code. {e}"));
             }
-            _ => return shell::bare("Sign in", form(Some("Couldn't make a code. Try again."))),
+            _ => return refused("Couldn't make a code. Try again."),
         }
     }
 }
@@ -220,23 +217,16 @@ pub fn connect_step(ev: Option<ConnectEvent>) -> Option<Step> {
             auth_url: None,
         }),
         Some(ConnectEvent::Failed(e)) if e == LoginError::NotAllowed.to_string() => {
-            Some(Step::Done(shell::bare("Sign in", form(Some(NOT_OWNER)))))
+            Some(Step::Done(refused(NOT_OWNER)))
         }
-        Some(ConnectEvent::Failed(e)) => Some(Step::Done(shell::bare(
-            "Sign in",
-            form(Some(&format!("Couldn't sign in. {e}"))),
-        ))),
-        Some(ConnectEvent::RelayScreened(_)) => Some(Step::Done(shell::bare(
-            "Sign in",
-            form(Some(
-                "That bunker link uses a relay on a private network, which Satori doesn't connect to.",
-            )),
+        Some(ConnectEvent::Failed(e)) => {
+            Some(Step::Done(refused(&format!("Couldn't sign in. {e}"))))
+        }
+        Some(ConnectEvent::RelayScreened(_)) => Some(Step::Done(refused(
+            "That bunker link uses a relay on a private network, which Satori doesn't connect to.",
         ))),
         Some(ConnectEvent::Waiting) => None,
-        None => Some(Step::Done(shell::bare(
-            "Sign in",
-            form(Some("The sign-in stopped. Try again.")),
-        ))),
+        None => Some(Step::Done(refused("The sign-in stopped. Try again."))),
     }
 }
 
@@ -269,9 +259,8 @@ fn take_challenge(nonce: &str) -> bool {
 }
 
 pub async fn nip07_verify(State(app): State<Shared>, body: Bytes) -> Response {
-    let refuse = |msg: &str| shell::bare("Sign in", form(Some(msg)));
     let Ok(ev) = Event::from_json(&body) else {
-        return refuse("The extension didn't send a signed sign-in. Try again.");
+        return refused("The extension didn't send a signed sign-in. Try again.");
     };
     let live = ev
         .tags
@@ -282,10 +271,10 @@ pub async fn nip07_verify(State(app): State<Shared>, body: Bytes) -> Response {
     let fresh =
         Timestamp::now().as_secs().abs_diff(ev.created_at.as_secs()) <= CHALLENGE_TTL.as_secs();
     if ev.kind != Kind::Custom(27235) || ev.verify().is_err() || !live || !fresh {
-        return refuse("Couldn't check the extension's signature. Try again.");
+        return refused("Couldn't check the extension's signature. Try again.");
     }
     if !app.owner.admit(&ev.pubkey) {
-        return refuse(NOT_OWNER);
+        return refused(NOT_OWNER);
     }
     let (signer, requests) = BrowserSigner::new(ev.pubkey);
     let signer = std::sync::Arc::new(signer);
@@ -293,6 +282,14 @@ pub async fn nip07_verify(State(app): State<Shared>, body: Bytes) -> Response {
         .link(std::sync::Arc::clone(&signer), requests)
         .await;
     signer::drive(&app, Flow::Connect(app.core.sign_in_browser(signer), true)).await
+}
+
+/// The sign-in form again, with why it didn't work. The forms post with
+/// helm.js and hext.js, so the answer says to replace the whole page, as a
+/// successful sign-in does; otherwise the page kept the old form and the
+/// reason never showed.
+fn refused(msg: &str) -> Response {
+    shell::whole_page(shell::bare("Sign in", form(Some(msg))), "/login")
 }
 
 const NOT_OWNER: &str =
@@ -310,7 +307,7 @@ pub async fn signed_in(app: &App, pk: PublicKey, browser: bool) -> Response {
     if !app.owner.admit(&pk) {
         app.core.logout();
         app.signer.unlink().await;
-        return shell::bare("Sign in", form(Some(NOT_OWNER)));
+        return refused(NOT_OWNER);
     }
     // A bunker signs now, so the browser no longer does.
     if !browser {
