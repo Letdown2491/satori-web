@@ -13,7 +13,9 @@
 
 mod assets;
 mod auth;
+mod cards;
 mod form;
+mod markdown;
 mod media;
 mod pages;
 mod render;
@@ -107,6 +109,15 @@ fn main() {
         .route("/p/{id}/follow", post(pages::profile::follow))
         .route("/p/{id}/mute", post(pages::profile::mute))
         .route("/e/{id}/replies", get(pages::thread::replies_fragment))
+        .route("/e/{id}/comments", get(pages::kinds::comments_piece))
+        .route("/e/{id}/comment", post(pages::kinds::comment))
+        .route("/e/{id}/poll", get(pages::kinds::poll_piece))
+        .route("/e/{id}/vote", post(pages::kinds::vote))
+        .route("/e/{id}/rsvp", post(pages::kinds::rsvp))
+        .route("/e/{id}/goal", get(pages::kinds::goal_piece))
+        .route("/embed/{id}", get(pages::kinds::embed))
+        .route("/a/{id}", get(pages::kinds::address))
+        .route("/yt/{id}", get(media::youtube_player))
         .route("/login", get(pages::login::page).post(pages::login::bunker))
         .route("/login/connect", post(pages::login::nostrconnect))
         .route("/login/wait", get(pages::login::wait))

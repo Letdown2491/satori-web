@@ -4,7 +4,8 @@
 //!
 //! - `fixtures serve <port> <ws-url>` runs the relay on `<port>` and loads
 //!   Alice and Bob: profiles, 60 and 20 posts across a week, a long post,
-//!   a mention, a link, a reply and a pinned post, plus the tester's relay
+//!   a mention, a link, a reply, a pinned post, a poll, an event, an
+//!   article and a quote, plus the tester's relay
 //!   list. `<ws-url>` is how the server reaches the relay.
 //! - `fixtures store <ws-url>` saves the tester's relay list into the
 //!   store at `$XDG_DATA_HOME/satori`, while the server is stopped, so
@@ -120,6 +121,59 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
             Tag::public_key(alice.public_key()),
         ],
         now - 300,
+    ));
+    // A card of each kind that takes an answer (#15): a poll, an event
+    // and an article, then a note quoting the pinned post.
+    let t = |v: &[&str]| Tag::parse(v.iter().copied()).unwrap();
+    out.push(sign(
+        &alice,
+        Kind::from(1068),
+        "Which tea for the 7:40?",
+        vec![
+            t(&["option", "g", "Green"]),
+            t(&["option", "b", "Black"]),
+            t(&["option", "o", "Oolong"]),
+            t(&["polltype", "singlechoice"]),
+            t(&["relay", relay]),
+            t(&["endsAt", &(now + 3 * 86400).to_string()]),
+        ],
+        now - 150,
+    ));
+    out.push(sign(
+        &alice,
+        Kind::from(31923),
+        "Bring a flask. We meet under the departures board.",
+        vec![
+            t(&["d", "tea-on-the-740"]),
+            t(&["title", "Tea on the 7:40"]),
+            t(&["start", &(now + 2 * 86400).to_string()]),
+            t(&["end", &(now + 2 * 86400 + 5400).to_string()]),
+            t(&["location", "Platform 4"]),
+        ],
+        now - 140,
+    ));
+    out.push(sign(
+        &alice,
+        Kind::LongFormTextNote,
+        "Steeping is mostly **patience**.\n\n## Water\n\nJust off the boil for black tea, cooler for green. See https://example.com/tea.\n\n- Green: 80 C, 2 minutes\n- Black: 95 C, 4 minutes\n\n> Tea is a habit, not a hobby.\n\n<script>alert('not run')</script>\n\n```\nsteep(minutes = 4)\n```",
+        vec![
+            t(&["d", "steeping"]),
+            t(&["title", "A short guide to steeping"]),
+            t(&["summary", "Water, time and patience."]),
+            t(&["published_at", &(now - 130).to_string()]),
+            t(&["t", "tea"]),
+        ],
+        now - 130,
+    ));
+    out.push(sign(
+        &alice,
+        Kind::TextNote,
+        &format!(
+            "Still true. nostr:{}",
+            Nip19Event::new(pinned.id).to_bech32().unwrap()
+        ),
+        vec![Tag::parse(["q", &pinned.id.to_hex()]).unwrap()],
+        now - 120,
     ));
     // Alice pins her third post (NIP-51 kind 10001).
     out.push(sign(

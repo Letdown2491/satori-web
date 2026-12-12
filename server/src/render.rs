@@ -213,10 +213,20 @@ pub fn content_without(
     profiles: &HashMap<PublicKey, Profile>,
     hidden: &[String],
 ) -> Markup {
+    // Blank lines around a post would show as empty space.
+    linked(text.trim(), profiles, hidden)
+}
+
+/// A run of text with its links, as it is: spaces at its ends kept (a
+/// markdown run sits between bold and italic words).
+pub fn inline(text: &str, profiles: &HashMap<PublicKey, Profile>) -> Markup {
+    linked(text, profiles, &[])
+}
+
+fn linked(text: &str, profiles: &HashMap<PublicKey, Profile>, hidden: &[String]) -> Markup {
     let mut parts: Vec<Markup> = Vec::new();
     let mut plain = String::new();
-    // Blank lines around a post would show as empty space.
-    let mut rest = text.trim();
+    let mut rest = text;
     while !rest.is_empty() {
         let next = ["https://", "http://", "nostr:"]
             .iter()
@@ -289,6 +299,17 @@ fn mention(id: &str, profiles: &HashMap<PublicKey, Profile>) -> Option<Markup> {
     }
     if id.starts_with("note1") || id.starts_with("nevent1") {
         return Some(html! { a href={ "/e/" (id) } { "a post" } });
+    }
+    if let Ok(c) = Nip19Coordinate::from_bech32(id) {
+        let what = match u16::from(c.coordinate.kind) {
+            30023 => "an article",
+            30818 => "a wiki page",
+            30817 => "a custom NIP",
+            31922 | 31923 => "an event",
+            30402 => "a listing",
+            _ => "a post",
+        };
+        return Some(html! { a href={ "/a/" (id) } { (what) } });
     }
     None
 }

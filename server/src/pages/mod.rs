@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod compose;
 pub mod home;
+pub mod kinds;
 pub mod login;
 pub mod messages;
 pub mod notifications;

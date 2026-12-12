@@ -56,10 +56,12 @@ pub async fn page(
         g.profiles = up.profiles;
         g.notes.push(opened.clone());
     }
-    let replies = if q.replies && opened.is_some() {
-        Some(replies(&app, id).await)
-    } else {
-        None
+    // A note takes replies; anything else takes comments (NIP-22).
+    let comments = opened.as_ref().is_some_and(crate::cards::takes_comments);
+    let replies = match &opened {
+        Some(o) if q.replies && comments => Some(crate::pages::kinds::comments(&app, o).await),
+        Some(_) if q.replies => Some(replies(&app, id).await),
+        _ => None,
     };
     post::fill_profiles(&app.core, &mut g).await;
 
@@ -88,9 +90,16 @@ pub async fn page(
                         Some(list) => (list),
                         None => {
                             // Replies load in place, below what's showing.
-                            div id="replies" h-get={ "/e/" (link) "/replies" } h-trigger="load" h-target="#replies" h-swap="outer" {
-                                p class="state" { "Loading replies…" }
-                                noscript { p class="state" { a href={ "/e/" (link) "?replies=true" } { "Show replies" } } }
+                            @if comments {
+                                section id="comments" h-get={ "/e/" (link) "/comments" } h-trigger="load" h-target="#comments" h-swap="outer" h-push-url="false" {
+                                    p class="state" { "Loading comments…" }
+                                    noscript { p class="state" { a href={ "/e/" (link) "?replies=true#comments" } { "Show comments" } } }
+                                }
+                            } @else {
+                                div id="replies" h-get={ "/e/" (link) "/replies" } h-trigger="load" h-target="#replies" h-swap="outer" {
+                                    p class="state" { "Loading replies…" }
+                                    noscript { p class="state" { a href={ "/e/" (link) "?replies=true" } { "Show replies" } } }
+                                }
                             }
                         }
                     }

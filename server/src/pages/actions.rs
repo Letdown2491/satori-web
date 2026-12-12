@@ -126,7 +126,13 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
     };
     html! {
         div class="actions" id={ "act-" (k) } {
-            a href={ "/new?reply=" (note) } aria-label="Reply" title="Reply" { (icon(Icon::Reply)) }
+            // A note takes replies; anything else takes comments, on its
+            // own page (NIP-22).
+            @if crate::cards::takes_comments(ev) {
+                a href={ "/e/" (note) "#comment" } aria-label="Comment" title="Comment" { (icon(Icon::Reply)) }
+            } @else {
+                a href={ "/new?reply=" (note) } aria-label="Reply" title="Reply" { (icon(Icon::Reply)) }
+            }
 
             details class="act-menu" h-dismiss {
                 summary id={ "rs-" (k) } class=[shown.map(|_| "on")] aria-label=(react_label) title="React" {
@@ -345,7 +351,7 @@ fn settle(app: &App, helm: bool, ev: &Event, toast: Option<Status>) -> Response 
 }
 
 /// A toast sent beside the bar, replacing the page's toast.
-fn oob(toast: Markup) -> Markup {
+pub fn oob(toast: Markup) -> Markup {
     // status_at's toast carries id="toast"; helm.js swaps it by that id.
     let html =
         toast

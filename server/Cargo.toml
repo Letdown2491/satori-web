@@ -18,6 +18,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_urlencoded = "0.7"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 # Only to read the core's loopback video proxy.
 reqwest = { version = "0.12", default-features = false, features = ["stream"] }
 rand = "0.8"

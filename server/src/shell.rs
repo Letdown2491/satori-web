@@ -26,14 +26,16 @@ pub enum Nav {
 
 /// The security headers every response carries. Images, fonts and scripts
 /// all come from this server, so the browser never contacts anyone else
-/// (0.7's posture, `src/http.ts`).
+/// (0.7's posture, `src/http.ts`). The one exception is asked for: a
+/// YouTube player, after Play is pressed (media.rs).
 pub fn secure(mut res: Response) -> Response {
     let h = res.headers_mut();
     h.insert(
         header::CONTENT_SECURITY_POLICY,
         HeaderValue::from_static(
             "default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; \
-             connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+             connect-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'; \
+             frame-src https://www.youtube-nocookie.com",
         ),
     );
     h.insert(

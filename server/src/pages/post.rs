@@ -39,11 +39,10 @@ pub enum Place {
     Thread,
     /// The thread's opened post: in full, larger, with the full time.
     Opened,
+    /// Quoted inside another post: compact, no buttons, no quotes of its
+    /// own.
+    Embed,
 }
-
-/// About 12 lines of a feed's width: longer posts fold behind "Show more".
-const LONG_CHARS: usize = 700;
-const LONG_LINES: usize = 12;
 
 /// A post. With `mine` it carries its buttons and, on your own posts, the
 /// ⋮ menu; without, it's a quiet preview (the composer's context).
@@ -65,31 +64,29 @@ pub fn card(
     let link = format!("/e/{}", note_id(&shown.id));
     let profile_link = format!("/p/{}", render::npub(&author));
     let opened = place == Place::Opened;
-    let long = place == Place::Feed
-        && (shown.content.chars().count() > LONG_CHARS
-            || shown.content.lines().count() > LONG_LINES);
-    let fold_id = format!("more-{}", &shown.id.to_hex()[..12]);
     // What the core's filter holds back (muted words, hashtags, threads,
     // spam signals), on the surfaces that carry buttons; a preview shows
     // what the reader asked for.
     let held = mine
         .and_then(|_| satori_core::filter::judge(&shown))
         .map(|r| r.label());
-    let assets = crate::media::assets(&shown);
-    let hidden = crate::media::hidden_links(&assets);
-    let words = render::content_without(&shown.content, profiles, &hidden);
-    let body = html! {
-        @if long {
-            // A checkbox and its label: works without JavaScript.
-            div class="fold" {
-                input type="checkbox" class="fold-toggle visually-hidden" id=(fold_id);
-                div class="content" { (words) }
-                label for=(fold_id) class="fold-more" { "Show more" }
+    let inner = crate::cards::body(&shown, profiles, place);
+    // NIP-36: a warned post, of any kind, stays behind its reason until
+    // shown.
+    let content = match satori_core::nip::fields::content_warning(&shown) {
+        Some(reason) => html! {
+            details class="veil" {
+                summary {
+                    span { @if reason.is_empty() { "Sensitive content" } @else { "Sensitive: " (reason) } }
+                    span class="veil-show" { "Show" }
+                }
+                (inner)
             }
-        } @else {
-            div class="content" { (words) }
-        }
-        (crate::media::gallery(&assets, &author))
+        },
+        None => inner,
+    };
+    let body = html! {
+        (content)
         @if let Some(m) = mine { (actions::bar(&shown, m)) }
     };
     html! {
@@ -103,6 +100,9 @@ pub fn card(
                 }
                 @if place == Place::Feed {
                     (replying_to(&shown, profiles))
+                }
+                @if matches!(place, Place::Feed | Place::Opened) {
+                    (crate::cards::comment_context(&shown))
                 }
                 header {
                     a class="name" href=(profile_link) { (render::name(&author, profiles)) }
@@ -271,7 +271,9 @@ pub async fn gather(mut rx: FeedRx, deadline: Duration) -> Gathered {
                 g.complete = true;
                 break;
             }
-            FeedEvent::Replies(es, ps) => add(&mut notes, &mut g, es, ps),
+            FeedEvent::Replies(es, ps) | FeedEvent::Comments(es, ps) => {
+                add(&mut notes, &mut g, es, ps)
+            }
             FeedEvent::Ancestors(es, ps, gap) => {
                 g.ancestors = es;
                 g.gap = gap;

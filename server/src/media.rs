@@ -37,14 +37,61 @@ pub enum Asset {
         url: String,
         poster: Option<String>,
     },
+    /// A voice note or a podcast episode.
+    Audio {
+        url: String,
+    },
+    /// A YouTube video: its thumbnail, and nothing from Google until Play.
+    YouTube {
+        url: String,
+        id: String,
+    },
 }
 
 impl Asset {
     pub fn url(&self) -> &str {
         match self {
-            Asset::Picture { url, .. } | Asset::Video { url, .. } => url,
+            Asset::Picture { url, .. }
+            | Asset::Video { url, .. }
+            | Asset::Audio { url }
+            | Asset::YouTube { url, .. } => url,
         }
     }
+}
+
+/// The video id of a YouTube link (watch?v=, youtu.be/, shorts/, live/):
+/// 11 characters of A-Z, a-z, 0-9, - and _.
+pub fn youtube_id(url: &str) -> Option<String> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let rest = rest
+        .strip_prefix("www.")
+        .or_else(|| rest.strip_prefix("m."))
+        .unwrap_or(rest);
+    let id = if let Some(r) = rest.strip_prefix("youtu.be/") {
+        r.split(['?', '/', '&', '#']).next()?
+    } else if let Some(r) = rest.strip_prefix("youtube.com/watch") {
+        let (_, q) = r.split_once('?')?;
+        q.split('&').find_map(|kv| kv.strip_prefix("v="))?
+    } else {
+        let r = rest
+            .strip_prefix("youtube.com/shorts/")
+            .or_else(|| rest.strip_prefix("youtube.com/live/"))?;
+        r.split(['?', '/', '&', '#']).next()?
+    };
+    let ok = id.len() == 11
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    ok.then(|| id.to_string())
+}
+
+fn is_audio(url: &str) -> bool {
+    matches!(
+        ext(url).as_deref(),
+        Some("mp3" | "m4a" | "ogg" | "oga" | "opus" | "wav" | "aac" | "flac")
+    )
 }
 
 /// The file extension of a URL's last path segment, lowercase.
@@ -84,7 +131,20 @@ pub fn assets(ev: &Event) -> Vec<Asset> {
         let meta = metas.iter().find(|m| m.url == url);
         let mime = meta.and_then(|m| m.mime.as_deref()).unwrap_or("");
         let blob = satori_core::media::blossom_target(url).is_some();
-        let asset = if mime.starts_with("video/") || (mime.is_empty() && is_video(url)) {
+        if let Some(id) = youtube_id(url) {
+            if !out.iter().any(|o| o.url() == url) {
+                out.push(Asset::YouTube {
+                    url: url.to_owned(),
+                    id,
+                });
+            }
+            continue;
+        }
+        let asset = if mime.starts_with("audio/") || (mime.is_empty() && is_audio(url)) {
+            Asset::Audio {
+                url: url.to_owned(),
+            }
+        } else if mime.starts_with("video/") || (mime.is_empty() && is_video(url)) {
             Asset::Video {
                 url: url.to_owned(),
                 poster: meta.and_then(|m| m.poster.clone()),
@@ -101,6 +161,74 @@ pub fn assets(ev: &Event) -> Vec<Asset> {
         push(asset, &mut out);
     }
     out
+}
+
+/// The files a post's `imeta` tags describe, whether or not its words
+/// link them: a picture post (NIP-68) or a video post (NIP-71) keeps its
+/// files there, with the words as the caption. `audio` reads any file
+/// as sound (a voice note's .webm is audio).
+pub fn tagged_assets(ev: &Event, audio: bool) -> Vec<Asset> {
+    let mut out: Vec<Asset> = Vec::new();
+    for m in satori_core::nip::imeta::parse(ev) {
+        if out.iter().any(|o| o.url() == m.url) || !satori_core::media::is_safe_media_url(&m.url) {
+            continue;
+        }
+        let mime = m.mime.as_deref().unwrap_or("");
+        let asset = if audio || mime.starts_with("audio/") || (mime.is_empty() && is_audio(&m.url))
+        {
+            Asset::Audio { url: m.url.clone() }
+        } else if mime.starts_with("video/") || (mime.is_empty() && is_video(&m.url)) {
+            Asset::Video {
+                url: m.url.clone(),
+                poster: m.poster.clone(),
+            }
+        } else {
+            Asset::Picture {
+                url: m.url.clone(),
+                dim: m.dim,
+                alt: m.alt.clone(),
+            }
+        };
+        out.push(asset);
+    }
+    out
+}
+
+/// A file event's file (NIP-94, kind 1063): a picture, video or sound
+/// named by its `url` and `m` tags.
+pub fn file_asset(ev: &Event) -> Option<Asset> {
+    let tag = |name: &str| {
+        ev.tags.iter().find_map(|t| {
+            let s = t.as_slice();
+            (s.first().map(String::as_str) == Some(name))
+                .then(|| s.get(1).cloned())
+                .flatten()
+        })
+    };
+    let url = tag("url").filter(|u| satori_core::media::is_safe_media_url(u))?;
+    let mime = tag("m").unwrap_or_default();
+    Some(
+        if mime.starts_with("audio/") || (mime.is_empty() && is_audio(&url)) {
+            Asset::Audio { url }
+        } else if mime.starts_with("video/") || (mime.is_empty() && is_video(&url)) {
+            Asset::Video {
+                url,
+                poster: tag("thumb").or_else(|| tag("image")),
+            }
+        } else if mime.starts_with("image/") || is_picture(&url) {
+            let dim = tag("dim").and_then(|d| {
+                let (w, h) = d.split_once('x')?;
+                Some((w.parse().ok()?, h.parse().ok()?))
+            });
+            Asset::Picture {
+                url,
+                dim,
+                alt: tag("alt"),
+            }
+        } else {
+            return None;
+        },
+    )
 }
 
 /// The addresses the words shouldn't show, because the media does.
@@ -127,10 +255,16 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
                     Asset::Picture { url, dim, alt } => {
                         a class="media-item" href=(picture_url(url, author)) target="_blank" rel="noopener" {
                             img src=(picture_url(url, author)) alt=(alt.as_deref().unwrap_or("")) loading="lazy" decoding="async"
-                                style=[dim.filter(|_| shown.len() == 1).map(|(w, h)| format!("aspect-ratio: {w} / {h}"))];
+                                width=[dim.map(|(w, _)| w)] height=[dim.map(|(_, h)| h)];
                             @if more > 0 && i == shown.len() - 1 { span class="media-more" { "+" (more) } }
                         }
                     }
+                    Asset::Audio { url } => {
+                        audio class="media-audio" controls preload="none" src=(video_url(url)) {
+                            a href=(url) target="_blank" rel="noopener noreferrer nofollow" { "Open the audio" }
+                        }
+                    }
+                    Asset::YouTube { url, id } => { (youtube(url, id)) }
                     Asset::Video { url, poster } => {
                         // Nothing loads until you press play.
                         video class="media-item" controls preload="none" playsinline
@@ -142,6 +276,52 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
             }
         }
     }
+}
+
+/// YouTube's facade: the thumbnail comes through this server, and the
+/// player (youtube-nocookie) loads only when Play is pressed. Without
+/// JavaScript, Play opens the video on YouTube.
+fn youtube(url: &str, id: &str) -> Markup {
+    let thumb =
+        crate::render::img_url(&format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"), false);
+    html! {
+        div class="media-item yt" id={ "yt-" (id) } {
+            img src=(thumb) alt="" loading="lazy" decoding="async";
+            a class="yt-play" href=(url) target="_blank" rel="noopener noreferrer nofollow"
+                h-get={ "/yt/" (id) } h-target={ "#yt-" (id) } h-swap="outer" h-push-url="false" {
+                span class="yt-button" aria-hidden="true" { "▶" }
+                span class="visually-hidden" { "Play the YouTube video" }
+            }
+            span class="yt-label" { "YouTube" }
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub struct YtPath {
+    id: String,
+}
+
+/// GET /yt/{id}: the player, which loads from youtube-nocookie.com once
+/// asked for. A plain visit goes to YouTube itself.
+pub async fn youtube_player(
+    axum::extract::Path(p): axum::extract::Path<YtPath>,
+    headers: HeaderMap,
+) -> Response {
+    let url = format!("https://www.youtube.com/watch?v={}", p.id);
+    if youtube_id(&url).is_none() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    if !crate::shell::is_helm_request(&headers) {
+        return axum::response::Redirect::to(&url).into_response();
+    }
+    crate::shell::fragment(html! {
+        div class="media-item yt playing" id={ "yt-" (p.id) } {
+            iframe src={ "https://www.youtube-nocookie.com/embed/" (p.id) "?autoplay=1" }
+                title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                allowfullscreen referrerpolicy="strict-origin-when-cross-origin" {}
+        }
+    })
 }
 
 /// A picture through `/img`, with its author for NIP-B7 healing.
@@ -254,6 +434,24 @@ fn loopback() -> &'static reqwest::Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn youtube_links_name_their_video() {
+        for url in [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=1",
+            "https://youtu.be/dQw4w9WgXcQ?si=x",
+            "https://m.youtube.com/watch?feature=share&v=dQw4w9WgXcQ",
+            "https://youtube.com/shorts/dQw4w9WgXcQ",
+        ] {
+            assert_eq!(youtube_id(url).as_deref(), Some("dQw4w9WgXcQ"), "{url}");
+        }
+        assert_eq!(youtube_id("https://youtube.com/watch?v=short"), None);
+        assert_eq!(
+            youtube_id("https://evil.example/youtu.be/dQw4w9WgXcQ"),
+            None
+        );
+        assert_eq!(youtube_id("https://www.youtube.com/channel/UCxyz"), None);
+    }
 
     fn note(content: &str, tags: Vec<Tag>) -> Event {
         let keys = Keys::generate();

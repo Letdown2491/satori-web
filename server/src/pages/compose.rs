@@ -489,7 +489,7 @@ fn delay(amount: Option<&str>, unit: Option<&str>) -> Option<Duration> {
 
 /// The people a post names with `nostr:npub…` or `nostr:nprofile…`, for
 /// its `p` tags (NIP-27).
-fn mentioned(content: &str) -> Vec<PublicKey> {
+pub fn mentioned(content: &str) -> Vec<PublicKey> {
     let mut out: Vec<PublicKey> = Vec::new();
     for word in
         content.split(|c: char| c.is_whitespace() || "()[],.!?;:'\"".contains(c) && c != ':')
@@ -522,13 +522,41 @@ pub enum Status {
 }
 
 /// Where a held post's status shows: under the composer, or as the
-/// toast for an action on a post (a repost).
+/// toast for an action on a post (a repost, a comment).
 #[derive(Clone, Copy, PartialEq, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum At {
     #[default]
     Compose,
     Toast,
+    Comment,
+}
+
+impl At {
+    fn is_toast(self) -> bool {
+        self != At::Compose
+    }
+
+    /// The words while it waits, once it's sent, and as a flash.
+    fn words(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            At::Compose => (
+                "Posting in ",
+                "Posted.",
+                "Posting. It goes out in a few seconds.",
+            ),
+            At::Toast => (
+                "Reposting in ",
+                "Reposted.",
+                "Reposting. It goes out in a few seconds.",
+            ),
+            At::Comment => (
+                "Commenting in ",
+                "Commented.",
+                "Commenting. It goes out in a few seconds.",
+            ),
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -542,19 +570,15 @@ pub fn status_line(s: &Status) -> Markup {
 }
 
 pub fn status_at(s: &Status, at: At) -> Markup {
-    let (id, target, query, sending, sent) = match at {
-        At::Compose => (
-            "compose-status",
-            "#compose-status",
-            "",
-            "Posting in ",
-            "Posted.",
-        ),
-        At::Toast => ("toast", "#toast", "?in=toast", "Reposting in ", "Reposted."),
+    let (id, target, query) = match at {
+        At::Compose => ("compose-status", "#compose-status", ""),
+        At::Toast => ("toast", "#toast", "?in=toast"),
+        At::Comment => ("toast", "#toast", "?in=comment"),
     };
+    let (sending, sent, _) = at.words();
     // A toast's last word clears itself after a moment.
-    let clears = at == At::Toast;
-    let base = if at == At::Toast {
+    let clears = at.is_toast();
+    let base = if at.is_toast() {
         "toast note-toast"
     } else {
         "notice"
@@ -635,11 +659,12 @@ fn answer(app: &App, helm: bool, status: Status) -> Response {
 fn answer_at(app: &App, helm: bool, status: Status, at: At) -> Response {
     match (at, helm) {
         (At::Compose, _) => answer(app, helm, status),
-        (At::Toast, true) => shell::fragment(status_at(&status, At::Toast)),
-        (At::Toast, false) => {
+        (_, true) => shell::fragment(status_at(&status, at)),
+        (_, false) => {
+            let (_, sent, held) = at.words();
             let flash = match &status {
-                Status::Held(..) => Flash::Ok("Reposting. It goes out in a few seconds.".into()),
-                Status::Posted => Flash::Ok("Reposted.".into()),
+                Status::Held(..) => Flash::Ok(held.into()),
+                Status::Posted => Flash::Ok(sent.into()),
                 Status::Undone => Flash::Ok("Undone. Nothing was sent.".into()),
                 Status::TooLate => Flash::Ok("Too late to undo: it was already sent.".into()),
                 Status::Failed(e) | Status::Problem(e) => {
