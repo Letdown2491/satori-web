@@ -4,6 +4,44 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - Unreleased
+
+Satori for the web is now the Rust server alone. It catches up with the TypeScript app on everything that matters (messages, Tor, media, search, every kind of post, drafts and the wallet), and the TypeScript app is retired.
+
+### Removed
+
+- **The TypeScript app**, with the Dockerfile and compose files that built and ran it. They stay in Git history. Docker, with its Tor sidecar, and the Start9 package come back for the Rust server in a later release; until then, run the server with `cargo run --release` in `server/`. Nothing is imported from the old app's data folder: it all refills from your relays, except the old app's local drafts and scheduled posts.
+
+### Added
+
+- **Messages** (NIP-17), with Inbox and Requests: people you follow or have written to are in the inbox, everyone else waits as a request. Older NIP-04 messages show too, read only. Start a conversation from a profile's Message button or from an npub. Decrypted messages stay in memory and never reach the disk.
+- **Tor**, in Settings > Privacy: Off, Balanced or Strict, each explained. Relays, your bunker, your wallet and every fetch follow it, and `.onion` addresses always go through Tor. Set `TOR_SOCKS` to point the server at a Tor proxy.
+- **Pictures and videos** in a gallery under each post. Videos play through the server, with seeking, so your browser never contacts the media host. A picture whose Blossom server is gone comes back from another of the author's servers, checked against its hash (NIP-B7).
+- **Uploads** from the composer to your media servers, which Settings > Relays can change.
+- **Search**, with `#tag`, `by:`, `p:`, `has:image`, `site:`, `since:` and `until:`. People come first, then posts. Search relays can be changed in Settings > Relays.
+- **Browse a relay**: its name and description from its NIP-11 document, whether it's paid or asks you to sign in, a star, and its timeline.
+- **A card for every kind of post**: pictures, videos, files, voice notes, podcasts, code, polls, zap goals, highlights, articles, wiki pages, custom NIPs, listings, repositories and calendar events. Polls take votes, events take RSVPs, and articles open to read in full. A kind Satori doesn't know shows its description (NIP-31). Content warnings veil any kind.
+- **Comments** (NIP-22) on everything that isn't a note, held for the undo window like posts.
+- **Drafts** (NIP-37). The composer saves as you type, and Save draft also syncs the draft to your relays, encrypted. Undo puts a post back in Drafts. Drafts opens notes, replies and quotes in the composer, and shows other kinds read only.
+- **Bookmarks** and **Lists**, with a list's private members decrypted through your signer.
+- **A wallet**, through Nostr Wallet Connect, on its own page and in Settings. It shows the wallet's name and balance, and zaps pay through it. A wallet relay on a private network asks before Satori connects to it.
+
+### Changed
+
+- Zap buttons link to the Wallet page until a wallet is connected, instead of staying dim.
+- Zap failures say what went wrong in plain words.
+
+### Fixed
+
+- A connected wallet, and the marks on posts you've zapped, now come back after the server restarts.
+- Podcasts with an `audio` tag play, all-day events show their days instead of the day after they end, and an RSVP replaces your earlier answer instead of adding a second one.
+
+### Known gaps
+
+- WebLN, paying zaps with a browser extension's wallet, isn't back yet. Connect a wallet with Nostr Wallet Connect instead.
+- The composer writes notes, replies and quotes. Drafts of other kinds, written in another app, show read only.
+- Bookmark sets other than your main bookmarks can't be browsed yet.
+
 ## [0.8.0] - Unreleased
 
 The Rust foundation: a new server in `server/`, built on satori-core, the engine Satori for desktop runs. It covers what you need every day. The TypeScript app is unchanged and keeps running beside it until 0.9.0 replaces it.
