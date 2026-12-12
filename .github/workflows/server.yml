@@ -46,6 +46,8 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings
       - name: Tests
         run: cargo test --locked
+      - name: Build
+        run: cargo build --locked
       - name: Boot smoke test
         run: |
           export XDG_DATA_HOME="$RUNNER_TEMP/data" PORT=8787
