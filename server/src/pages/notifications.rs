@@ -13,18 +13,19 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use axum::extract::{Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
-use axum::response::Response;
+use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
-use satori_core::manager::{FeedEvent, Live, ParentNote, Profile};
+use satori_core::manager::{FeedEvent, Live, ParentNote, Profile, SuppressedNotif};
 use satori_core::nip::{comment, nip10};
 use serde::Deserialize;
 
+use crate::pages::actions::Mine;
 use crate::pages::post::note_id;
 use crate::render;
-use crate::shell::{self, Nav};
+use crate::shell::{self, Icon, Nav};
 use crate::state::{App, Shared};
 
 /// How long the list waits for the relays' answer before showing what
@@ -82,6 +83,30 @@ async fn check(app: &App) {
 pub struct NotifQuery {
     #[serde(default)]
     list: bool,
+    /// The time window: 24h, 7d (the default, as desktop's) or 30d.
+    window: Option<String>,
+    /// One kind of notification, from its chip.
+    only: Option<String>,
+}
+
+/// Desktop's time windows (views/notifications.rs NotifWindow).
+const WINDOWS: [(&str, u64); 3] = [("24h", 86_400), ("7d", 7 * 86_400), ("30d", 30 * 86_400)];
+
+/// The window a query names, or 7 days.
+fn window(q: &NotifQuery) -> (&'static str, u64) {
+    WINDOWS
+        .iter()
+        .find(|(l, _)| Some(*l) == q.window.as_deref())
+        .copied()
+        .unwrap_or(WINDOWS[1])
+}
+
+/// The address of the list with this window and chip.
+fn address(window: &str, only: Option<What>) -> String {
+    match only {
+        Some(w) => format!("/notifications?window={window}&only={}", w.key()),
+        None => format!("/notifications?window={window}"),
+    }
 }
 
 /// The page, with the list loading into it: relays take a few seconds.
@@ -91,20 +116,23 @@ pub async fn page(
     headers: HeaderMap,
 ) -> Response {
     if q.list && shell::is_fragment_request(&headers) {
-        return shell::fragment(list(&app).await);
+        return shell::fragment(list(&app, &q).await);
     }
     // What counts as new is what came after your last visit.
     let seen_before = satori_core::read_state::load().notif;
     app.core.mark_notifications_seen();
     app.notif_unread.store(false, Ordering::SeqCst);
     app.notif_seen_before.store(seen_before, Ordering::SeqCst);
+    let (win, _) = window(&q);
+    let only = q.only.as_deref().and_then(What::from_key);
+    let here = address(win, only);
     let body = if q.list {
-        list(&app).await
+        list(&app, &q).await
     } else {
         html! {
-            div id="notifs" h-get="/notifications?list=true" h-trigger="load" h-target="#notifs" h-swap="outer" {
+            div id="notifs" h-get={ (here) "&list=true" } h-trigger="load" h-target="#notifs" h-swap="outer" {
                 p class="state" { "Loading notifications…" }
-                noscript { p class="state" { a href="/notifications?list=true" { "Show notifications" } } }
+                noscript { p class="state" { a href={ (here) "&list=true" } { "Show notifications" } } }
             }
         }
     };
@@ -113,7 +141,7 @@ pub async fn page(
 
 /// The list: the core's last word within the wait, newest first, split
 /// into New and Earlier.
-async fn list(app: &App) -> Markup {
+async fn list(app: &App, q: &NotifQuery) -> Markup {
     let mut rx = app.core.notifications();
     let mut found: Option<(Vec<Event>, Vec<Profile>)> = None;
     let mut failed = false;
@@ -142,10 +170,26 @@ async fn list(app: &App) -> Markup {
             }
         };
     };
+    // The window scopes the chips and the rows alike, so a chip's count
+    // is the rows its click shows.
+    let (win, secs) = window(q);
+    let only = q.only.as_deref().and_then(What::from_key);
+    let cutoff = Timestamp::now().as_secs().saturating_sub(secs);
+    notes.retain(|ev| ev.created_at.as_secs() >= cutoff);
+    let mut counts = [0usize; What::ALL.len()];
+    for ev in &notes {
+        counts[what(ev) as usize] += 1;
+    }
+    if let Some(w) = only {
+        notes.retain(|ev| what(ev) == w);
+    }
     notes.truncate(SHOWN);
+    let suppressed = app.core.suppressed_notifications();
+    let mine = Mine::now(app);
     let mut profiles: HashMap<PublicKey, Profile> =
         list_profiles.into_iter().map(|p| (p.pubkey, p)).collect();
-    let actors: Vec<PublicKey> = notes.iter().map(actor).collect();
+    let mut actors: Vec<PublicKey> = notes.iter().map(actor).collect();
+    actors.extend(suppressed.iter().map(|s| s.event.pubkey));
     let missing: Vec<PublicKey> = actors
         .iter()
         .filter(|pk| !profiles.contains_key(pk))
@@ -173,20 +217,25 @@ async fn list(app: &App) -> Markup {
         .unwrap_or(notes.len());
     html! {
         div id="notifs" {
+            (strip(win, only, &counts))
             @if notes.is_empty() {
-                p class="state" { "Nothing yet. Replies, mentions and zaps on your posts show up here." }
+                p class="state" {
+                    @if only.is_some() || secs < WINDOWS[2].1 { "Nothing in this time." }
+                    @else { "Nothing yet. Replies, mentions and zaps on your posts show up here." }
+                }
             }
             @if split > 0 {
                 h2 class="section-label" { "New" }
-                @for ev in &notes[..split] { (row(ev, &profiles, &parents, me)) }
+                @for ev in &notes[..split] { (row(ev, &profiles, &parents, me, &mine)) }
             }
             @if split < notes.len() {
                 @if split > 0 { h2 class="section-label" { "Earlier" } }
-                @for ev in &notes[split..] { (row(ev, &profiles, &parents, me)) }
+                @for ev in &notes[split..] { (row(ev, &profiles, &parents, me, &mine)) }
             }
             @if !complete {
-                p class="state quiet" { "More may still be coming in from relays. " a href="/notifications" { "Check again" } }
+                p class="state quiet" { "More may still be coming in from relays. " a href=(address(win, only)) { "Check again" } }
             }
+            (receipts(&suppressed, &profiles))
         }
     }
 }
@@ -202,6 +251,73 @@ async fn parents(app: &App, ids: Vec<String>) -> HashMap<String, ParentNote> {
     }
 }
 
+/// The window picker and a chip for each kind of notification in the
+/// window, with its count (desktop's tally strip). A chip filters to its
+/// kind; the chosen one clears it.
+fn strip(win: &str, only: Option<What>, counts: &[usize]) -> Markup {
+    html! {
+        nav class="notif-strip" aria-label="Filter notifications" {
+            details class="notif-window" h-dismiss {
+                summary aria-label={ "Time: " (win) } {
+                    svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" {} }
+                    (win) " ▾"
+                }
+                div class="menu" role="menu" {
+                    @for (label, _) in WINDOWS {
+                        a role="menuitem" href=(address(label, only)) aria-current=[(label == win).then_some("true")] { (label) }
+                    }
+                }
+            }
+            @for w in What::ALL {
+                @let n = counts[w as usize];
+                @if n > 0 || only == Some(w) {
+                    @let on = only == Some(w);
+                    a class={ "chip" @if on { " on" } } href=(address(win, (!on).then_some(w))) aria-pressed=(on) {
+                        (w.chip()) " " span class="count" { (n) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// "200 hidden, see why": what the trust and spam settings held back,
+/// each with its reason and a Show anyway for this session.
+fn receipts(suppressed: &[SuppressedNotif], profiles: &HashMap<PublicKey, Profile>) -> Markup {
+    if suppressed.is_empty() {
+        return html! {};
+    }
+    html! {
+        details class="receipts" {
+            summary { (suppressed.len()) " hidden, see why" }
+            ul {
+                @for s in suppressed {
+                    li {
+                        a class="name" href={ "/p/" (render::npub(&s.event.pubkey)) } { (render::name(&s.event.pubkey, profiles)) }
+                        span class="verb" { (verb(&s.event, None)) }
+                        span class="reason" { (s.reason) }
+                        form method="post" action={ "/notifications/show/" (s.event.pubkey.to_hex()) } {
+                            button type="submit" { "Show anyway" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// POST /notifications/show/{hex}: show this author's notifications for
+/// the rest of the session.
+pub async fn show_anyway(State(app): State<Shared>, Path(hex): Path<String>) -> Response {
+    if PublicKey::from_hex(&hex).is_ok() {
+        app.core.show_suppressed_author(&hex);
+    }
+    shell::whole_page(
+        Redirect::to("/notifications").into_response(),
+        "/notifications",
+    )
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum What {
     Reply,
@@ -211,6 +327,47 @@ enum What {
     Quote,
     PollVote,
     Zap,
+}
+
+impl What {
+    /// The chips' order, desktop's.
+    const ALL: [What; 7] = [
+        What::Reply,
+        What::Mention,
+        What::Reaction,
+        What::Repost,
+        What::Quote,
+        What::PollVote,
+        What::Zap,
+    ];
+
+    fn chip(self) -> &'static str {
+        match self {
+            What::Reply => "Replies",
+            What::Mention => "Mentions",
+            What::Reaction => "Reactions",
+            What::Repost => "Reposts",
+            What::Quote => "Quotes",
+            What::PollVote => "Polls",
+            What::Zap => "Zaps",
+        }
+    }
+
+    fn key(self) -> &'static str {
+        match self {
+            What::Reply => "replies",
+            What::Mention => "mentions",
+            What::Reaction => "reactions",
+            What::Repost => "reposts",
+            What::Quote => "quotes",
+            What::PollVote => "polls",
+            What::Zap => "zaps",
+        }
+    }
+
+    fn from_key(k: &str) -> Option<What> {
+        What::ALL.into_iter().find(|w| w.key() == k)
+    }
 }
 
 /// Desktop's classes (notifications.rs notif_type): kind 1 is a reply
@@ -273,16 +430,9 @@ fn parent_id(ev: &Event) -> Option<String> {
     }
 }
 
-fn row(
-    ev: &Event,
-    profiles: &HashMap<PublicKey, Profile>,
-    parents: &HashMap<String, ParentNote>,
-    me: Option<PublicKey>,
-) -> Markup {
-    let who = actor(ev);
-    let kind = what(ev);
-    let zap = (kind == What::Zap).then(|| satori_core::notifications::parse_zap_receipt(ev));
-    let verb = match kind {
+/// What they did, in words: "replied", "reacted", "zapped 21 sats".
+fn verb(ev: &Event, zap: Option<&satori_core::notifications::ZapInfo>) -> String {
+    match what(ev) {
         What::Reply => "replied".to_string(),
         What::Mention => "mentioned you".to_string(),
         What::Quote => "quoted your post".to_string(),
@@ -290,14 +440,63 @@ fn row(
         What::PollVote => "voted in your poll".to_string(),
         What::Reaction => match ev.content.trim() {
             "" | "+" => "liked".to_string(),
-            c if c.starts_with(':') => "reacted".to_string(),
-            c => format!("reacted {c}"),
+            _ => "reacted".to_string(),
         },
-        What::Zap => match zap.as_ref().map(|z| z.sats).unwrap_or(0) {
+        What::Zap => match zap.map(|z| z.sats).unwrap_or(0) {
             0 => "zapped".to_string(),
             n => format!("zapped {n} sats"),
         },
+    }
+}
+
+/// The glyph a row starts with: a speech bubble for a reply, the
+/// reaction's own emoji, a bolt for a zap (desktop's kind column).
+fn glyph(ev: &Event) -> Markup {
+    let icon = |i| html! { (shell::icon(i)) };
+    let inner = match what(ev) {
+        What::Reply | What::PollVote => icon(Icon::Reply),
+        What::Mention => html! { span class="at" { "@" } },
+        What::Repost | What::Quote => icon(Icon::Repost),
+        What::Zap => icon(Icon::Zap),
+        What::Reaction => {
+            let c = ev.content.trim();
+            let shortcode = c.strip_prefix(':').and_then(|c| c.strip_suffix(':'));
+            let url = shortcode.and_then(|code| {
+                ev.tags.iter().find_map(|t| {
+                    let t = t.as_slice();
+                    (t.first().map(String::as_str) == Some("emoji")
+                        && t.get(1).map(String::as_str) == Some(code))
+                    .then(|| t.get(2).cloned())
+                    .flatten()
+                })
+            });
+            match (url, c) {
+                (Some(u), _) => {
+                    html! { img class="emoji" src=(render::img_url(&u, true)) alt=(c); }
+                }
+                (None, "" | "+") => icon(Icon::Heart),
+                (None, c) => html! { span class="emoji-text" { (c) } },
+            }
+        }
     };
+    html! { span class="notif-glyph" aria-hidden="true" { (inner) } }
+}
+
+fn row(
+    ev: &Event,
+    profiles: &HashMap<PublicKey, Profile>,
+    parents: &HashMap<String, ParentNote>,
+    me: Option<PublicKey>,
+    mine: &Mine,
+) -> Markup {
+    let who = actor(ev);
+    let kind = what(ev);
+    let zap = (kind == What::Zap).then(|| satori_core::notifications::parse_zap_receipt(ev));
+    let verb = verb(ev, zap.as_ref());
+    // A reaction's emoji is the glyph, which is hidden from screen
+    // readers; they hear it after the verb.
+    let heard = (kind == What::Reaction && !matches!(ev.content.trim(), "" | "+"))
+        .then(|| format!(" {}", ev.content.trim()));
     // Where the row leads: the note itself when it has words of its own,
     // else the post it's about.
     let own_words = matches!(kind, What::Reply | What::Mention | What::Quote);
@@ -312,14 +511,15 @@ fn row(
     };
     let about = parent.as_ref().and_then(|p| parents.get(p).map(|n| (p, n)));
     html! {
-        article class="post notif" {
-            a href={ "/p/" (render::npub(&who)) } aria-hidden="true" tabindex="-1" {
-                (render::avatar(Some(&who), profiles.get(&who), ""))
-            }
+        article class="post notif" id=[own_words.then(|| crate::pages::actions::post_dom_id(&ev.id))] {
             div class="body" {
                 header {
+                    (glyph(ev))
+                    a class="who" href={ "/p/" (render::npub(&who)) } aria-hidden="true" tabindex="-1" {
+                        (render::avatar(Some(&who), profiles.get(&who), "inline"))
+                    }
                     a class="name" href={ "/p/" (render::npub(&who)) } { (render::name(&who, profiles)) }
-                    span class="verb" { (verb) }
+                    span class="verb" { (verb) @if let Some(h) = &heard { span class="visually-hidden" { (h) } } }
                     @match &link {
                         Some(l) => a class="time" href=(l) title=(render::full_time(ev.created_at)) { (render::age(ev.created_at)) },
                         None => span class="time" { (render::age(ev.created_at)) },
@@ -335,6 +535,7 @@ fn row(
                 }
                 @if own_words {
                     div class="content" { (render::content(&ev.content, profiles)) }
+                    (crate::pages::actions::bar(ev, mine))
                 }
                 @if let Some(z) = &zap && !z.message.trim().is_empty() {
                     div class="content" { (z.message.trim()) }

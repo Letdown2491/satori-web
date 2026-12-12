@@ -462,11 +462,45 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .dot[hidden] { display: none; }
 .tab-icon { position: relative; display: inline-flex; }
 .tab-icon .dot { position: absolute; top: 0; right: -4px; margin: 0; }
-.notif header .verb { color: var(--muted); }
-.notif-about { display: block; margin-top: 2px; text-decoration: none; color: inherit; }
-.notif-about .context { display: block; margin: 0; }
-.notif-about .snippet { display: block; color: var(--muted); font-size: calc(var(--body) * 0.88); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notif-about:hover .snippet { color: var(--ink); }
+/* --- Notifications (desktop's): a kind glyph, then the avatar, the name
+   and what they did; "On your post" and your words under the name; the
+   reply's own words from the left edge, with its buttons. --- */
+.notif header .verb { color: var(--muted); white-space: nowrap; }
+.notif-glyph { width: 22px; flex: none; display: inline-grid; place-items: center; color: var(--muted); }
+.notif-glyph .icon { width: 18px; height: 18px; stroke-width: 1.6; }
+.notif-glyph .emoji { width: 20px; height: 20px; object-fit: contain; }
+.notif-glyph .emoji-text { font-size: 18px; line-height: 1; }
+.notif-glyph .at { font-weight: 600; }
+.notif-about { display: block; margin: 6px 0 0 30px; text-decoration: none; color: inherit; }
+.notif-about .context { display: block; margin: 0; font-size: calc(var(--body) * 0.81); color: var(--muted); }
+.notif-about .snippet { display: block; margin-top: 2px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.notif-about:hover .snippet { text-decoration: underline; }
+/* The window picker and the chips. */
+.notif-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 16px 8px; }
+.notif-strip .chip, .notif-window > summary { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid var(--hairline);
+    border-radius: 6px; color: var(--muted); text-decoration: none; font-size: calc(var(--body) * 0.81); background: none; }
+.notif-strip .chip:hover, .notif-window > summary:hover { color: var(--ink); }
+.notif-strip .chip.on { color: var(--ink); border-color: var(--ink); }
+.notif-window { position: relative; }
+.notif-window > summary { list-style: none; cursor: pointer; color: var(--ink); }
+.notif-window > summary::-webkit-details-marker { display: none; }
+.notif-window > summary .icon { width: 14px; height: 14px; stroke-width: 2; }
+.notif-window .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 100px; background: var(--panel);
+    border: 1px solid var(--hairline); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+.notif-window .menu a[aria-current] { color: var(--vermilion); }
+.notif-window:not([open]) > .menu { display: none; }
+/* "200 hidden, see why", at the foot. */
+.receipts { margin-top: 8px; border-top: 1px solid var(--hairline); padding: 10px 16px; font-size: calc(var(--body) * 0.81); color: var(--muted); }
+.receipts > summary { cursor: pointer; list-style: none; }
+.receipts > summary::-webkit-details-marker { display: none; }
+.receipts > summary:hover { color: var(--ink); }
+.receipts[open] > summary { margin-bottom: 6px; }
+.receipts ul { list-style: none; margin: 0; padding: 0; }
+.receipts li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 4px 0; }
+.receipts .name { color: var(--ink); font-weight: 600; text-decoration: none; }
+.receipts .reason { flex: 1; min-width: 8em; }
+.receipts form { margin: 0; }
+.receipts button { padding: 2px 10px; font-size: inherit; }
 
 /* --- Settings: design.md's groups, each a heading and its rows --- */
 .settings section { border-bottom: 1px solid var(--hairline); padding-bottom: 8px; }

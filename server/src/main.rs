@@ -83,6 +83,10 @@ fn main() {
         .route("/new-posts", get(pages::home::new_posts_piece))
         .route("/new-posts/hide", post(pages::home::hide_new_posts))
         .route("/notifications", get(pages::notifications::page))
+        .route(
+            "/notifications/show/{hex}",
+            post(pages::notifications::show_anyway),
+        )
         .route("/search", get(pages::search::page))
         .route("/search/results", get(pages::search::live))
         .route("/relays", get(pages::relays::browse))
