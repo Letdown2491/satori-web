@@ -160,7 +160,7 @@ main { display: flow-root; }
    wide screens, a little less on narrow ones. --- */
 .post { display: flex; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--hairline); }
 @media (min-width: 900px) { .post { padding: 12px 16px; } }
-.post .body { min-width: 0; flex: 1; }
+.post .body { min-width: 0; flex: 1; position: relative; }
 .post header { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: calc(var(--body) * 0.88); color: var(--muted); }
 .post header .name { font-weight: 600; font-size: calc(var(--body) * 0.94); color: var(--ink); text-decoration: none; }
 .post header .time { color: var(--muted); text-decoration: none; }
@@ -208,7 +208,55 @@ main { display: flow-root; }
 .more-menu.post-more > summary { width: 28px; height: 28px; border: 0; }
 .more-menu.post-more > summary:hover { background: var(--panel); color: var(--ink); }
 .post-more > summary .icon { width: 18px; height: 18px; stroke-width: 2.6; }
-.more-menu.post-more .menu { top: 30px; }
+.more-menu.post-more .menu { top: 30px; left: auto; right: 0; }
+/* Where a pointer can hover, the ⋮ waits for the post to be hovered or
+   focused (design.md, Posts: Header). Touch screens always show it. */
+@media (hover: hover) {
+    .post .post-more:not([open]) > summary { opacity: 0; }
+    .post:hover .post-more > summary, .post:focus-within .post-more > summary { opacity: 1; }
+}
+/* The same menu, opened by a right-click: a popover at the pointer. */
+.context-menu { margin: 0; min-width: 200px; padding: 4px; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--hairline); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+.context-menu .menu { position: static; }
+.post .verified { display: inline-flex; align-self: center; color: var(--vermilion); }
+.post .verified .icon { width: 14px; height: 14px; stroke-width: 3; }
+/* The reply count beside its button. */
+/* Its room is kept while it loads, so the buttons after it don't move. */
+.post .actions .count { align-self: center; min-width: 1.6em; margin-left: -6px; font-size: 13px; color: var(--muted); }
+/* The chevron at the end of the row opens who reacted, zapped and
+   reposted, beneath it (D147). A checkbox, so it works without JavaScript. */
+.post .actions .chevron { margin-left: auto; display: inline-flex; align-items: center; padding: 4px 8px;
+    border-radius: 8px; color: var(--muted); cursor: pointer; }
+.post .actions .chevron:hover { color: var(--ink); background: var(--panel); }
+.post .actions .chevron .icon { transition: transform 0.15s; }
+.engage-toggle:checked ~ .actions .chevron .icon { transform: rotate(180deg); }
+.engage-toggle:focus-visible ~ .actions .chevron { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+.engagement { display: none; margin-top: 8px; padding-top: 4px; border-top: 1px solid var(--hairline);
+    font-size: calc(var(--body) * 0.88); }
+.engage-toggle:checked ~ .engagement, .engagement.page { display: block; }
+.engagement.page { margin: 0; padding: 4px 16px 16px; border: 0; }
+.engagement h3 { margin: 8px 0 2px; font-size: inherit; font-weight: 500; color: var(--muted); }
+.engagement ul { list-style: none; margin: 0; padding: 0; }
+.engagement li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.engagement li > a, .engagement li > span:first-child { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
+    color: var(--ink); text-decoration: none; }
+.engagement .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.engagement .what { flex: none; }
+.engagement .emoji { width: 18px; height: 18px; vertical-align: middle; }
+.engagement .quiet, .engagement > p { color: var(--muted); margin: 6px 0; }
+.avatar.xs { width: 20px; height: 20px; font-size: 10px; }
+/* What a copy item copies, for a browser that couldn't. */
+.copy-page { padding: 12px 16px; display: grid; gap: 8px; }
+.copy-page textarea { width: 100%; font: 13px/1.4 ui-monospace, monospace; }
+.copy-page .hint { margin: 0; color: var(--muted); font-size: calc(var(--body) * 0.88); }
+/* "Copied", while a copy item carries helm.js's h-copied (two seconds). */
+.copied-note span { display: none; }
+body:has(.h-copied) .copied-note { display: block; }
+body:has(.h-copied[data-copy="text"]) .copied-note [data-copy="text"],
+body:has(.h-copied[data-copy="id"]) .copied-note [data-copy="id"],
+body:has(.h-copied[data-copy="link"]) .copied-note [data-copy="link"],
+body:has(.h-copied[data-copy="json"]) .copied-note [data-copy="json"] { display: inline; }
 .deleted { border-bottom: 1px solid var(--hairline); }
 
 .post .content a { color: var(--vermilion); text-decoration: none; }

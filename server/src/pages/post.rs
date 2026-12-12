@@ -11,6 +11,7 @@ use satori_core::manager::{FeedEvent, FeedRx, Profile};
 use tokio::time::Instant;
 
 use crate::pages::actions::{self, Mine};
+use crate::pages::post_menu;
 use crate::render;
 
 /// What a feed or thread gathered: posts and the profiles to name them.
@@ -42,6 +43,28 @@ pub enum Place {
     /// Quoted inside another post: compact, no buttons, no quotes of its
     /// own.
     Embed,
+}
+
+impl Place {
+    /// The place as a menu link carries it, so a pick redraws the post
+    /// the way it was shown.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Place::Feed => "feed",
+            Place::Thread => "thread",
+            Place::Opened => "opened",
+            Place::Embed => "embed",
+        }
+    }
+
+    pub fn parse(s: &str) -> Place {
+        match s {
+            "feed" => Place::Feed,
+            "opened" => Place::Opened,
+            "embed" => Place::Embed,
+            _ => Place::Thread,
+        }
+    }
 }
 
 /// A post. With `mine` it carries its buttons and, on your own posts, the
@@ -87,10 +110,24 @@ pub fn card(
     };
     let body = html! {
         (content)
-        @if let Some(m) = mine { (actions::bar(&shown, m)) }
+        @if let Some(m) = mine {
+            (post_menu::engagement_toggle(&shown))
+            (actions::bar(&shown, m))
+            (post_menu::engagement_slot(&shown))
+        }
     };
+    let verified = satori_core::nip05::verified(
+        &author,
+        profiles
+            .get(&author)
+            .map(|p| p.nip05.as_str())
+            .unwrap_or(""),
+    );
     html! {
-        article class={ "post" @if opened { " opened" } } id=(actions::post_dom_id(&shown.id)) {
+        // Right-click anywhere on the post opens its menu (design.md,
+        // Posts: Header); Shift+right-click keeps the browser's.
+        article class={ "post" @if opened { " opened" } } id=(actions::post_dom_id(&shown.id))
+            h-contextmenu=[mine.map(|_| post_menu::context_id(&shown))] {
             a href=(profile_link) aria-hidden="true" tabindex="-1" {
                 (render::avatar(Some(&author), profiles.get(&author), ""))
             }
@@ -106,12 +143,17 @@ pub fn card(
                 }
                 header {
                     a class="name" href=(profile_link) { (render::name(&author, profiles)) }
+                    @if verified {
+                        span class="verified" role="img" aria-label="Verified" title="Verified" {
+                            svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d="M20 6 9 17l-5-5" {} }
+                        }
+                    }
                     @if opened {
                         span class="time" { (render::full_time(shown.created_at)) }
                     } @else {
                         a class="time" href=(link) title=(render::full_time(shown.created_at)) { (render::age(shown.created_at)) }
                     }
-                    @if let Some(m) = mine { (actions::post_menu(&shown, m)) }
+                    @if mine.is_some() { (post_menu::trigger(&shown, place)) }
                 }
                 @if let Some(reason) = &held {
                     // Held by a mute or a spam signal: the reason, and the
@@ -179,6 +221,7 @@ pub fn list(g: &Gathered, mine: &Mine, older: impl Fn(u64) -> String) -> Markup 
     });
     html! {
         @for ev in &g.notes { (card(ev, &g.profiles, Place::Feed, Some(mine))) }
+        (counts_loader(&g.notes))
         @match (g.has_more, next) {
             (Some(false), _) | (_, None) => (caught_up()),
             (_, Some(next)) => {
@@ -323,6 +366,77 @@ pub fn parse_event_id(s: &str) -> Option<EventId> {
         return Some(n.event_id);
     }
     EventId::parse(s).ok()
+}
+
+/// The most posts one counts request asks about.
+const COUNTS_MAX: usize = 60;
+/// How long the counts wait for the relays.
+const COUNTS_WAIT: Duration = Duration::from_secs(8);
+
+/// The id a card shows: a repost's post, or the post itself.
+fn shown_id(ev: &Event) -> EventId {
+    if ev.kind == Kind::Repost
+        && let Ok(inner) = Event::from_json(&ev.content)
+    {
+        return inner.id;
+    }
+    ev.id
+}
+
+/// Asks for the page's reply counts once it has loaded, so the page
+/// doesn't wait on them. Without JavaScript the counts don't show.
+pub fn counts_loader(notes: &[Event]) -> Markup {
+    let ids: Vec<String> = notes
+        .iter()
+        .take(COUNTS_MAX)
+        .map(|e| shown_id(e).to_hex())
+        .collect();
+    if ids.is_empty() {
+        return html! {};
+    }
+    let url = format!("/counts?ids={}", ids.join(","));
+    html! { div hidden h-get=(url) h-trigger="load" h-target="this" h-swap="outer" h-push-url="false" {} }
+}
+
+#[derive(serde::Deserialize)]
+pub struct CountsQuery {
+    #[serde(default)]
+    ids: String,
+}
+
+/// GET /counts: each post's reply count, swapped in beside its reply
+/// button (only counts above zero show).
+pub async fn counts(
+    axum::extract::State(app): axum::extract::State<crate::state::Shared>,
+    axum::extract::Query(q): axum::extract::Query<CountsQuery>,
+) -> axum::response::Response {
+    let ids: Vec<EventId> = q
+        .ids
+        .split(',')
+        .filter_map(|h| EventId::from_hex(h).ok())
+        .take(COUNTS_MAX)
+        .collect();
+    // The page's posts are in the store, so these are quick.
+    let mut notes: Vec<Event> = Vec::with_capacity(ids.len());
+    for id in &ids {
+        if let Some(ev) = crate::pages::compose::find(&app, Some(&id.to_hex())).await {
+            notes.push(ev);
+        }
+    }
+    let targets = notes
+        .iter()
+        .map(|n| (n.id, satori_core::nip::comment::CommentTarget::for_event(n)))
+        .collect();
+    let mut rx = app.core.comment_counts(targets);
+    let counts = match tokio::time::timeout(COUNTS_WAIT, rx.recv()).await {
+        Ok(Some(FeedEvent::CommentCounts(c))) => c,
+        _ => Vec::new(),
+    };
+    crate::shell::fragment(html! {
+        @for (id, n) in counts.iter().filter(|(_, n)| *n > 0) {
+            span h-oob="outer" class="count" id={ "rc-" (&id.to_hex()[..16]) } { (n) }
+        }
+    })
 }
 
 #[cfg(test)]

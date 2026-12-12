@@ -137,6 +137,13 @@ fn main() {
         .route("/e/{id}/repost", post(pages::actions::repost))
         .route("/e/{id}/zap", post(pages::actions::zap))
         .route("/e/{id}/delete", post(pages::actions::delete))
+        .route("/e/{id}/menu", get(pages::post_menu::page))
+        .route("/e/{id}/copy/{what}", get(pages::post_menu::copy_page))
+        .route("/e/{id}/mute-thread", post(pages::post_menu::mute_thread))
+        .route("/e/{id}/mute-author", post(pages::post_menu::mute_author))
+        .route("/e/{id}/pin", post(pages::post_menu::pin))
+        .route("/e/{id}/engagement", get(pages::post_menu::engagement))
+        .route("/counts", get(pages::post::counts))
         .route("/new", get(pages::compose::page))
         .route("/post", post(pages::compose::submit))
         // A video may be up to the core's upload cap, 25 MB.

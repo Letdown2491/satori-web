@@ -106,7 +106,7 @@ fn is_heart(content: &str) -> bool {
     matches!(content, "+" | "❤" | "❤️")
 }
 
-fn key(id: &EventId) -> String {
+pub(crate) fn key(id: &EventId) -> String {
     id.to_hex()[..16].to_string()
 }
 
@@ -134,6 +134,9 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
             } @else {
                 a href={ "/new?reply=" (note) } aria-label="Reply" title="Reply" { (icon(Icon::Reply)) }
             }
+            // The reply count, the only count the row shows (design.md,
+            // Buttons under posts). The page fills it in after it loads.
+            span class="count" id={ "rc-" (k) } {}
 
             details class="act-menu" h-dismiss {
                 summary id={ "rs-" (k) } class=[shown.map(|_| "on")] aria-label=(react_label) title="React" {
@@ -183,26 +186,8 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
                     a href={ (base) "/lists" } { "Choose a list" }
                 }
             }
-        }
-    }
-}
 
-/// The ⋮ menu at the end of a post's header. 0.8.0 has Delete, for your
-/// own posts; the rest of design.md's menu comes later.
-pub fn post_menu(ev: &Event, mine: &Mine) -> Markup {
-    if !mine.wrote(ev) {
-        return html! {};
-    }
-    let k = key(&ev.id);
-    html! {
-        details class="more-menu post-more" h-dismiss {
-            summary aria-label="More" { (icon(Icon::Dots)) }
-            div class="menu" role="menu" {
-                form method="post" action={ "/e/" (note_id(&ev.id)) "/delete" } h-target={ "#post-" (k) } h-swap="outer"
-                    h-confirm="Delete this post? Relays are asked to remove it, but some may keep a copy." {
-                    button role="menuitem" class="danger" { "Delete" }
-                }
-            }
+            (crate::pages::post_menu::chevron(ev))
         }
     }
 }
@@ -276,7 +261,13 @@ async fn sets(app: &App) -> Vec<BookmarkSet> {
 }
 
 /// A menu, as a piece for helm.js or a page without JavaScript.
-fn menu_answer(app: &App, headers: &HeaderMap, title: &str, ev: &Event, menu: Markup) -> Response {
+pub(crate) fn menu_answer(
+    app: &App,
+    headers: &HeaderMap,
+    title: &str,
+    ev: &Event,
+    menu: Markup,
+) -> Response {
     if shell::is_fragment_request(headers) {
         return shell::fragment(menu);
     }
@@ -288,11 +279,11 @@ fn menu_answer(app: &App, headers: &HeaderMap, title: &str, ev: &Event, menu: Ma
     shell::page(app, title, Nav::None, body)
 }
 
-async fn find(app: &App, id: &str) -> Option<Event> {
+pub(crate) async fn find(app: &App, id: &str) -> Option<Event> {
     compose::find(app, Some(id)).await
 }
 
-fn gone() -> Response {
+pub(crate) fn gone() -> Response {
     (
         axum::http::StatusCode::NOT_FOUND,
         "Couldn't find that post.",
@@ -363,7 +354,7 @@ pub fn oob(toast: Markup) -> Markup {
     maud::PreEscaped(html)
 }
 
-fn outcome_toast(outcome: Outcome) -> Option<Status> {
+pub(crate) fn outcome_toast(outcome: Outcome) -> Option<Status> {
     match outcome {
         Outcome::Done | Outcome::Undone => None,
         Outcome::Failed(e) => Some(Status::Problem(format!(

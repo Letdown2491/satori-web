@@ -10,6 +10,7 @@ pub mod login;
 pub mod messages;
 pub mod notifications;
 pub mod post;
+pub mod post_menu;
 pub mod profile;
 pub mod relays;
 pub mod search;

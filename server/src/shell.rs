@@ -222,6 +222,14 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                 // What an action on a post says afterwards: a repost's
                 // countdown and Undo, or why it didn't go through.
                 div id="toast" class="toast note-toast" role="status" aria-live="polite" {}
+                // "Copied", shown by the stylesheet while a copy item
+                // carries helm.js's h-copied class.
+                div class="toast copied-note" role="status" {
+                    span data-copy="text" { "Copied text" }
+                    span data-copy="id" { "Copied post ID" }
+                    span data-copy="link" { "Copied link" }
+                    span data-copy="json" { "Copied JSON" }
+                }
             }
         }
     };

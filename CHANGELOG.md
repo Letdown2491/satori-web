@@ -4,6 +4,22 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - Unreleased
+
+Satori for the web looks and works like Satori for desktop, following the design the apps share.
+
+### Added
+
+- **The post menu**, under ⋮ at the end of each post's header or a right-click anywhere on the post (Shift+right-click keeps the browser's menu): Copy text, Copy post ID, Copy link, Copy JSON, Mute thread, then Mute author on other people's posts, or Pin to profile and Delete on yours. Copies go straight to the clipboard, and a browser that can't copy opens a page with the text ready to select. Where a pointer can hover, the ⋮ shows on hover and focus; on touch screens it always shows.
+- **Reply counts** beside the reply button, the only count a post shows.
+- **The chevron** at the end of a post's buttons opens who reacted, zapped and reposted, beneath them.
+- **A verified tick** after a name whose NIP-05 address checks out.
+
+### Changed
+
+- Messages that pass on the core's own words now read as sentences.
+- helm.js is updated from 0.16.0 to 0.17.2, for copying to the clipboard and right-click menus that stay open on Linux and macOS.
+
 ## [0.9.0] - 2026-12-11
 
 Satori for the web is now the Rust server alone. It catches up with the TypeScript app on everything that matters (messages, Tor, media, search, every kind of post, drafts, the wallet and Docker), and the TypeScript app is retired.

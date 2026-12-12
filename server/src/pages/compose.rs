@@ -606,6 +606,8 @@ pub enum Status {
     TooLate,
     Scheduled(u64),
     Problem(String),
+    /// Something done, said in a sentence ("Thread muted.").
+    Note(String),
 }
 
 /// Where a held post's status shows: under the composer, or as the
@@ -714,6 +716,7 @@ pub fn status_at(s: &Status, at: At) -> Markup {
                     format!("Scheduled. It goes out {}.", until(*t)),
                 ),
                 Status::Problem(m) => ("error", "alert", m.clone()),
+                Status::Note(m) => ("ok", "status", m.clone()),
                 Status::Held(..) => unreachable!(),
             };
             html! {
@@ -769,6 +772,7 @@ fn answer_at(app: &App, helm: bool, status: Status, at: At) -> Response {
                     Flash::Error(format!("That didn't go through. {}", sentence(e)))
                 }
                 Status::Scheduled(_) => Flash::Ok("Scheduled.".into()),
+                Status::Note(t) => Flash::Ok(t.clone()),
             };
             app.flash(flash);
             Redirect::to("/").into_response()
