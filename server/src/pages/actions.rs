@@ -154,7 +154,7 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
                         aria-label={ "Zap " (ZAP_SATS) " sats" } title={ "Zap " (ZAP_SATS) " sats" } { (icon(Icon::Zap)) }
                 }
             } @else {
-                button type="button" class="off" disabled aria-label="Zap (no wallet connected)" title="Connect a wallet to zap" {
+                a href="/wallet" class="off" aria-label="Zap (connect a wallet first)" title="Connect a wallet to zap" {
                     (icon(Icon::Zap))
                 }
             }
@@ -478,9 +478,26 @@ pub async fn zap(
         String::new(),
         satori_core::wallet::ZapPrivacy::Attributed,
     );
-    let render: signer::Render =
-        Box::new(move |app, outcome| settle(app, helm, &ev, outcome_toast(outcome)));
+    let render: signer::Render = Box::new(move |app, outcome| {
+        let outcome = match outcome {
+            Outcome::Failed(reason) => Outcome::Failed(zap_reason(&reason)),
+            other => other,
+        };
+        settle(app, helm, &ev, outcome_toast(outcome))
+    });
     signer::zap(&app, rx, render).await
+}
+
+/// A zap failure in plain words. The core's reasons are short notes for
+/// logs ("no lightning address for <hex>").
+fn zap_reason(reason: &str) -> String {
+    if reason.starts_with("no lightning address") {
+        return "They haven't set up a lightning address, so they can't take zaps yet.".into();
+    }
+    if reason.contains("already in flight") {
+        return "A zap on this post is already on its way.".into();
+    }
+    crate::pages::wallet::sentence(reason)
 }
 
 #[derive(Deserialize)]

@@ -14,6 +14,10 @@
 //! - `fixtures notify <ws-url> <note-hex>` has Alice and Bob answer the
 //!   tester's note on the running relay: a reply, a reaction, a repost
 //!   and a mention, for the notifications page.
+//! - `fixtures wallet <ws-url>` runs a pretend Nostr Wallet Connect
+//!   wallet on the relay and prints its connection string. It answers
+//!   get_info and get_balance, and "pays" any invoice with a made-up
+//!   preimage. No money is involved.
 //!
 //! The tester's key comes from SPIKE_KEY (a throwaway hex secret). Alice's
 //! and Bob's keys are made from fixed words, so they're the same each run.
@@ -201,7 +205,11 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
         tester,
         Kind::from(30000),
         &sealed,
-        vec![t(&["d", "quiet"]), t(&["title", "Quiet ones"]), Tag::public_key(alice.public_key())],
+        vec![
+            t(&["d", "quiet"]),
+            t(&["title", "Quiet ones"]),
+            Tag::public_key(alice.public_key()),
+        ],
         now - 100,
     ));
     // Alice pins her third post (NIP-51 kind 10001).
@@ -213,6 +221,69 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
         now - 200,
     ));
     out
+}
+
+/// A pretend NWC wallet: no info event, so clients use NIP-04, as
+/// NIP-47 says for wallets that don't announce their encryption.
+async fn wallet(url: &str) {
+    let service = person("satori-web test wallet");
+    let secret = person("satori-web test wallet connection");
+    println!(
+        "nostr+walletconnect://{}?relay={}&secret={}",
+        service.public_key().to_hex(),
+        url,
+        secret.secret_key().to_secret_hex()
+    );
+    let client = Client::default();
+    client.add_relay(url).await.expect("relay");
+    client.connect().await;
+    let filter = Filter::new()
+        .kind(Kind::WalletConnectRequest)
+        .pubkey(service.public_key())
+        .since(Timestamp::now());
+    client.subscribe(filter).await.expect("subscribe");
+    let mut balance: u64 = 125_000_000;
+    let mut notifications = client.notifications();
+    while let Some(n) = notifications.next().await {
+        let ClientNotification::Event { event, .. } = n else {
+            continue;
+        };
+        let Ok(plain) = nip04::decrypt(service.secret_key(), &event.pubkey, &event.content) else {
+            println!("couldn't read a request");
+            continue;
+        };
+        let req: serde_json::Value = serde_json::from_str(&plain).unwrap_or_default();
+        let method = req["method"].as_str().unwrap_or_default().to_string();
+        println!("request: {method}");
+        let result = match method.as_str() {
+            "get_info" => serde_json::json!({
+                "alias": "Test wallet",
+                "network": "regtest",
+                "methods": ["get_info", "get_balance", "pay_invoice"],
+            }),
+            "get_balance" => serde_json::json!({ "balance": balance }),
+            "pay_invoice" => {
+                balance = balance.saturating_sub(21_000);
+                serde_json::json!({ "preimage": "00".repeat(32) })
+            }
+            _ => serde_json::Value::Null,
+        };
+        let body = if result.is_null() {
+            serde_json::json!({ "result_type": method, "error": { "code": "NOT_IMPLEMENTED", "message": "not in this test wallet" } })
+        } else {
+            serde_json::json!({ "result_type": method, "result": result })
+        };
+        let content =
+            nip04::encrypt(service.secret_key(), &event.pubkey, body.to_string()).expect("encrypt");
+        let answer = sign(
+            &service,
+            Kind::WalletConnectResponse,
+            &content,
+            vec![Tag::public_key(event.pubkey), Tag::event(event.id)],
+            Timestamp::now().as_secs(),
+        );
+        client.send_event(&answer).await.expect("send");
+    }
 }
 
 #[tokio::main]
@@ -286,6 +357,7 @@ async fn main() {
             }
             println!("sent {} notifications", events.len());
         }
+        [_, "wallet", url] => wallet(url).await,
         [_, "people"] => {
             for who in ["alice", "bob"] {
                 let pk = person(&format!("satori-web test {who}")).public_key();
@@ -293,7 +365,7 @@ async fn main() {
             }
         }
         _ => panic!(
-            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures people"
+            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures wallet <ws-url> | fixtures people"
         ),
     }
 }

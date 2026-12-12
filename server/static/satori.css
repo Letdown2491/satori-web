@@ -63,7 +63,7 @@ button.primary:hover, .button.primary:hover { filter: brightness(1.08); color: #
 button.quiet { background: none; border-color: transparent; color: var(--muted); padding: 4px 8px; }
 button.quiet:hover { color: var(--ink); }
 button.danger, .menu button.danger { color: var(--vermilion); }
-input[type="text"], input[type="search"], input[type="url"], input[type="number"], textarea, select {
+input[type="text"], input[type="search"], input[type="url"], input[type="number"], input[type="password"], textarea, select {
     font: inherit; color: var(--ink); background: var(--washi); border: 1px solid var(--hairline);
     border-radius: 8px; padding: 8px 12px; width: 100%;
 }
@@ -187,8 +187,7 @@ main { display: flow-root; }
 .post .actions .on, .act-menu > summary.on { color: var(--vermilion); }
 .post .actions .on .icon { fill: currentColor; }
 .post .actions .glyph { font-size: 16px; line-height: 18px; }
-.post .actions button.off { opacity: 0.45; cursor: default; }
-.post .actions button.off:hover { background: none; color: var(--muted); }
+.post .actions .off { opacity: 0.45; }
 .act-menu .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 180px; background: var(--panel);
     border: 1px solid var(--hairline); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
 .post .actions .menu a, .post .actions .menu button { display: flex; width: 100%; padding: 8px 12px; border-radius: 6px;
@@ -632,3 +631,17 @@ a.draft-snippet:hover { text-decoration: underline; }
 .draft-full summary { cursor: pointer; margin-top: 4px; font-size: calc(var(--body) * 0.88); color: var(--muted); }
 .draft-text { margin: 6px 0 0; padding: 10px 12px; background: var(--panel); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .draft-state { margin-right: auto; align-self: center; font-size: calc(var(--body) * 0.81); color: var(--muted); }
+
+/* Wallet (#17): the same section on its page and in Settings. */
+.wallet { padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 8px; }
+.wallet p { margin: 0; }
+.wallet-state { font-weight: 600; }
+.wallet-state.on::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 8px; vertical-align: 1px; }
+.wallet-balance { font: 600 calc(var(--body) * 1.5)/1.2 "Source Serif 4", Georgia, serif; }
+.wallet-connect { display: flex; flex-direction: column; gap: 6px; }
+.wallet-connect label { color: var(--muted); font-size: calc(var(--body) * 0.88); }
+.wallet-connect input { width: 100%; }
+.wallet-connect button, .wallet > form:not(.wallet-connect) { align-self: flex-end; }
+.wallet .inline-error { max-width: none; }
+.wallet .notice { margin: 0; }
+.wallet .notice form { display: block; margin: 8px 0 0; }

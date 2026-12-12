@@ -15,3 +15,4 @@ pub mod relays;
 pub mod search;
 pub mod settings;
 pub mod thread;
+pub mod wallet;

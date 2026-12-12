@@ -1,7 +1,8 @@
 //! Settings (#10), grouped as design.md names them: Account, Feed,
 //! Relays, Wallet, Appearance, Privacy, About, leaving out the groups
 //! that have nothing in them yet. 0.8.0 has Account, Feed, Appearance and
-//! About; 0.9.0 adds Relays (message relays first), Privacy and Wallet.
+//! About; 0.9.0 adds Relays (message relays first), Privacy and Wallet
+//! (the same section as the Wallet page).
 //!
 //! Each change is a plain form that comes back to this page with a
 //! notice saying what happened.
@@ -196,6 +197,11 @@ pub async fn page(State(app): State<Shared>) -> Response {
                     textarea id="media-servers" name="servers" rows="3" placeholder="https://blossom.example.com" { (media_servers.join("\n")) }
                     button { "Save" }
                 }
+            }
+
+            section aria-labelledby="s-wallet" {
+                h2 id="s-wallet" class="settings-group" { "Wallet" }
+                (crate::pages::wallet::section(&app, crate::pages::wallet::From::Settings))
             }
 
             section aria-labelledby="s-appearance" {

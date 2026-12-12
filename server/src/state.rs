@@ -41,6 +41,9 @@ pub struct App {
     pub held_drafts: Mutex<HashMap<u64, satori_core::nip::nip37::Form>>,
     /// The Drafts page's sync and decrypt is still running.
     pub drafts_syncing: Arc<AtomicBool>,
+    /// A wallet connection waiting on "Allow & retry", and the last
+    /// connect error.
+    pub wallet_pending: Mutex<crate::pages::wallet::Pending>,
 }
 
 pub struct Held {

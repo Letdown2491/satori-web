@@ -73,6 +73,7 @@ fn main() {
         attachments: Default::default(),
         held_drafts: Default::default(),
         drafts_syncing: Default::default(),
+        wallet_pending: Default::default(),
     });
 
     let router = Router::new()
@@ -148,6 +149,11 @@ fn main() {
         .route("/lists", get(pages::library::lists))
         .route("/lists/{d}", get(pages::library::list))
         .route("/lists/{d}/private", get(pages::library::private))
+        .route("/wallet", get(pages::wallet::page))
+        .route("/wallet/status", get(pages::wallet::status))
+        .route("/wallet/connect", post(pages::wallet::connect))
+        .route("/wallet/allow", post(pages::wallet::allow))
+        .route("/wallet/disconnect", post(pages::wallet::disconnect))
         .route("/draft", post(pages::drafts::save))
         .route("/drafts", get(pages::drafts::page))
         .route("/drafts/list", get(pages::drafts::list_piece))

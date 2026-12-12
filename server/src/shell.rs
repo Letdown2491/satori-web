@@ -154,6 +154,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                 a role="menuitem" href="/bookmarks" { "Bookmarks" }
                 a role="menuitem" href="/lists" { "Lists" }
                 a role="menuitem" href="/drafts" { "Drafts" }
+                a role="menuitem" href="/wallet" { "Wallet" }
                 hr;
                 a role="menuitem" href="/settings" { "Settings" }
                 form action="/logout" method="post" {
