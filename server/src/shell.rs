@@ -1,7 +1,7 @@
 //! The page frame (design.md, Navigation): your avatar's menu, Home,
-//! New post and Notifications. Search joins with #14 and Messages with #11,
-//! in 0.9.0; until then they're left out. Wide screens get desktop's sidebar,
-//! narrow ones Android's header and bottom tabs; the stylesheet picks.
+//! Search, Notifications, Messages and New post. Wide screens get desktop's
+//! icon strip beside the page, narrow ones Android's header and bottom
+//! tabs; the stylesheet picks.
 //! Everything is HTML and CSS first: the menu is a `<details>`, and the
 //! links are links.
 
@@ -169,8 +169,9 @@ pub fn page_with_heading(
                 a role="menuitem" href="/wallet" { "Wallet" }
                 hr;
                 a role="menuitem" href="/settings" { "Settings" }
+                hr;
                 form action="/logout" method="post" {
-                    button role="menuitem" type="submit" { "Sign out" }
+                    button role="menuitem" class="danger" type="submit" { "Sign out" }
                 }
             }
         }
@@ -182,23 +183,38 @@ pub fn page_with_heading(
             body h-boost {
                 div id="progress" aria-hidden="true" {}
                 div class="shell" id="top" {
-                    aside class="sidebar" {
+                    // Desktop's icon strip (D23): your avatar, then the
+                    // screens, then New post. Each icon's name is read out
+                    // and shown on hover.
+                    aside class="strip" {
                         (you)
                         nav aria-label="Main" {
-                            a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
-                            a href="/search" aria-current=[current(Nav::Search)] { (icon(Icon::Search)) "Search" }
-                            a href="/notifications" aria-current=[current(Nav::Notifications)] {
-                                (icon(Icon::Bell)) "Notifications" (dot("dot-side", unread, false))
+                            a href="/" title="Home" aria-current=[current(Nav::Home)] {
+                                (icon(Icon::Stream)) span class="visually-hidden" { "Home" }
                             }
-                            a href="/messages" aria-current=[current(Nav::Messages)] {
-                                (icon(Icon::Mail)) "Messages" (dot("dm-dot-side", dm_unread, false))
+                            a href="/search" title="Search" aria-current=[current(Nav::Search)] {
+                                (icon(Icon::Search)) span class="visually-hidden" { "Search" }
+                            }
+                            a href="/notifications" title="Notifications" aria-current=[current(Nav::Notifications)] {
+                                (icon(Icon::Bell)) span class="visually-hidden" { "Notifications" } (dot("dot-side", unread, false))
+                            }
+                            a href="/messages" title="Messages" aria-current=[current(Nav::Messages)] {
+                                (icon(Icon::Mail)) span class="visually-hidden" { "Messages" } (dot("dm-dot-side", dm_unread, false))
+                            }
+                            a class="new-post" href="/new" title="New post" aria-current=[current(Nav::NewPost)] {
+                                (icon(Icon::Pen)) span class="visually-hidden" { "New post" }
                             }
                         }
-                        a class="button primary new-post" href="/new" aria-current=[current(Nav::NewPost)] { "New post" }
                     }
                     div {
-                        header class="topbar" {
+                        // Below Home, the page starts with "‹ Back · Title". On
+                        // phones the tabs' own screens keep your avatar instead,
+                        // as Android's do.
+                        header class={ "topbar" @if nav != Nav::None { " tab-screen" } } {
                             (you)
+                            @if nav != Nav::Home {
+                                a class="back" href="/" h-back { span aria-hidden="true" { "‹ " } "Back" }
+                            }
                             @match heading {
                                 Some(h) => (h),
                                 None => h1 { (title) },
@@ -256,7 +272,9 @@ pub fn page_with_heading(
     secure(page.into_response())
 }
 
-// --- icons: stroke glyphs drawn to match desktop's icons.rs -------------------
+// --- icons: stroke glyphs drawn to match desktop's icons.rs. The bell is the
+// one desktop means to draw: its curves pass their points the wrong way
+// round. -------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
 pub enum Icon {
@@ -272,12 +290,14 @@ pub enum Icon {
     Mail,
     Image,
     Search,
+    Stream,
+    Pen,
 }
 
 pub fn icon(which: Icon) -> Markup {
     let path = match which {
         Icon::Home => "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
-        Icon::Bell => "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0",
+        Icon::Bell => "M12 4Q6 4.6 6 12v3.5h12V12Q18 4.6 12 4zM10 18.6Q12 20 14 18.6",
         Icon::Plus => "M12 5v14M5 12h14",
         Icon::Reply => "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
         Icon::Heart => {
@@ -292,7 +312,10 @@ pub fn icon(which: Icon) -> Markup {
         Icon::Mail => {
             "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 6.5 12 13l8.5-6.5"
         }
-        Icon::Search => "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2",
+        Icon::Search => "M10.5 4.3a6.2 6.2 0 1 0 0 12.4 6.2 6.2 0 0 0 0-12.4zM15.2 15.2l5 5",
+        // A timeline: three lines, each with a dot before it.
+        Icon::Stream => "M10 6.5h9.5M10 12h9.5M10 17.5h9.5M4.8 6.5h.4M4.8 12h.4M4.8 17.5h.4",
+        Icon::Pen => "M5 19l.9-3.3L17 4.6 19.4 7 8.8 18.6zM15.4 6.2l2.9 2.9",
         Icon::Image => {
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21"
         }
@@ -300,7 +323,7 @@ pub fn icon(which: Icon) -> Markup {
     html! { svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(path) {} } }
 }
 
-/// The unread dot on Notifications: one in the sidebar, one on the tab.
+/// The unread dot on Notifications: one in the strip, one on the tab.
 /// `oob` sends it beside a response, to replace the page's.
 fn dot(id: &str, unread: bool, oob: bool) -> Markup {
     html! {

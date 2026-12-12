@@ -26,8 +26,10 @@ Satori for the web looks and works like Satori for desktop, following the design
 
 ### Changed
 
+- **Desktop's icon strip.** On wide screens the labelled sidebar is now desktop's narrow strip of icons, right beside the page and centred with it: your avatar, then Home, Search, Notifications, Messages and a vermilion pencil for New post, with a vermilion bar beside the current screen. The page has no side lines, and your menu opens beside the strip, with Sign out in vermilion.
+- **"‹ Back · Title".** Every page below Home starts with a Back link and its name. Back returns to the page you came from, with its place kept, and on a page opened from a link it goes to Home. On phones, the tabs' own screens keep your avatar.
 - Messages that pass on the core's own words now read as sentences.
-- helm.js is updated from 0.16.0 to 0.17.3, for copying to the clipboard, right-click menus that stay open on Linux and macOS, and a start-up fix.
+- helm.js is updated from 0.16.0 to 0.18.0, for copying to the clipboard, right-click menus that stay open on Linux and macOS, a start-up fix, and Back links.
 - **Links in posts** are muted and underlined, turning vermilion on hover, as desktop's are. Vermilion links were under the contrast bar in the light theme.
 - **Accessibility pass.** Primary buttons meet AA contrast in dark mode, radios show a focus ring, text fields show focus with an ink border, pictures without a description are still named, and the zap button says when you've zapped. Small text stays at 12px or more.
 - **Narrow screens and large text.** Nothing scrolls sideways at 320px with large text: closed menus take no room, the menus under a post stay on screen, replies indent less, and long names truncate.
