@@ -102,6 +102,19 @@ pub async fn page(State(app): State<Shared>) -> Response {
             .flatten()
             .unwrap_or_default()
     };
+    // An empty list means uploads go to the core's default server.
+    let media_servers = {
+        let mut rx = app.core.fetch_media_servers();
+        let wait = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+            while let Some(ev) = rx.recv().await {
+                if let satori_core::manager::FeedEvent::MediaServers(list) = ev {
+                    return list;
+                }
+            }
+            Vec::new()
+        });
+        wait.await.unwrap_or_default()
+    };
     let body = html! {
         div class="settings" {
             section aria-labelledby="s-account" {
@@ -160,6 +173,15 @@ pub async fn page(State(app): State<Shared>) -> Response {
                 form class="settings-row stack" method="post" action="/settings/dm-relays" {
                     label for="dm-relays" class="visually-hidden" { "Message relays, one per line" }
                     textarea id="dm-relays" name="relays" rows="3" placeholder="wss://relay.example.com" { (dm_relays.join("\n")) }
+                    button { "Save" }
+                }
+                h3 class="settings-label" { "Media servers" }
+                p class="settings-hint pad" {
+                    "Where your pictures and videos are stored (Blossom). Each upload goes to all of them, so a picture outlives any one server. Without any, Satori uses " (satori_core::upload::DEFAULT_BLOSSOM_SERVER.trim_start_matches("https://")) "."
+                }
+                form class="settings-row stack" method="post" action="/settings/media-servers" {
+                    label for="media-servers" class="visually-hidden" { "Media servers, one per line" }
+                    textarea id="media-servers" name="servers" rows="3" placeholder="https://blossom.example.com" { (media_servers.join("\n")) }
                     button { "Save" }
                 }
             }
@@ -255,7 +277,10 @@ fn back(app: &App, outcome: Outcome, done: String, what: &str) -> Response {
             "Still saving. Your signer or the relays are slow; it finishes in the background."
                 .into(),
         )),
-        Outcome::Undone | Outcome::Held { .. } | Outcome::Scheduled { .. } => {}
+        Outcome::Undone
+        | Outcome::Held { .. }
+        | Outcome::Scheduled { .. }
+        | Outcome::Uploaded { .. } => {}
     }
     shell::whole_page(Redirect::to("/settings").into_response(), "/settings")
 }
@@ -348,6 +373,46 @@ pub async fn dm_relays(State(app): State<Shared>, Form(f): Form<DmRelaysForm>) -
     let rx = app.core.set_dm_relays(urls);
     let render: signer::Render =
         Box::new(move |app, outcome| back(app, outcome, done, "save your message relays"));
+    signer::publish(&app, rx, render).await
+}
+
+#[derive(Deserialize)]
+pub struct MediaServersForm {
+    servers: String,
+}
+
+/// Publish your media servers (kind 10063), one per line. Each must be an
+/// https address on the open internet, as the core will only upload there.
+pub async fn media_servers(State(app): State<Shared>, Form(f): Form<MediaServersForm>) -> Response {
+    let mut urls: Vec<String> = Vec::new();
+    for word in f.servers.split(|c: char| c.is_whitespace() || c == ',') {
+        if word.is_empty() {
+            continue;
+        }
+        let url = if word.contains("://") {
+            word.to_owned()
+        } else {
+            format!("https://{word}")
+        };
+        if !satori_core::media::is_safe_media_url(&url) {
+            app.flash(Flash::Error(format!(
+                "{word} can't be a media server. Use an https address on the open internet."
+            )));
+            return shell::whole_page(Redirect::to("/settings").into_response(), "/settings");
+        }
+        let url = url.trim_end_matches('/').to_owned();
+        if !urls.contains(&url) {
+            urls.push(url);
+        }
+    }
+    let done = if urls.is_empty() {
+        "Media servers cleared.".to_string()
+    } else {
+        "Media servers saved.".to_string()
+    };
+    let rx = app.core.set_media_servers(urls);
+    let render: signer::Render =
+        Box::new(move |app, outcome| back(app, outcome, done, "save your media servers"));
     signer::publish(&app, rx, render).await
 }
 

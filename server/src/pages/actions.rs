@@ -361,7 +361,7 @@ fn outcome_toast(outcome: Outcome) -> Option<Status> {
         Outcome::Slow => Some(Status::Problem(
             "Still waiting on the signer or relays. It finishes in the background.".into(),
         )),
-        Outcome::Held { .. } | Outcome::Scheduled { .. } => None,
+        Outcome::Held { .. } | Outcome::Scheduled { .. } | Outcome::Uploaded { .. } => None,
     }
 }
 

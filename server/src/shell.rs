@@ -233,6 +233,7 @@ pub enum Icon {
     Bookmark,
     Dots,
     Mail,
+    Image,
 }
 
 pub fn icon(which: Icon) -> Markup {
@@ -252,6 +253,9 @@ pub fn icon(which: Icon) -> Markup {
         Icon::Dots => "M12 5h.01M12 12h.01M12 19h.01",
         Icon::Mail => {
             "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 6.5 12 13l8.5-6.5"
+        }
+        Icon::Image => {
+            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21"
         }
     };
     html! { svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(path) {} } }

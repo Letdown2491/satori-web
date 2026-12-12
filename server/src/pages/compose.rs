@@ -96,17 +96,19 @@ fn form(
         _ => "What's on your mind?",
     };
     html! {
-        form id="compose" class="compose" method="post" action="/post" h-target="#compose-status" h-swap="outer" h-reset {
+        form id="compose" class="compose" method="post" action="/post" h-target="#compose-status" h-swap="outer" {
+            input type="hidden" name="draft" value=(new_draft());
             @if let Some(ev) = reply { input type="hidden" name="reply" value=(ev.id.to_hex()); }
             @if let Some(ev) = quote { input type="hidden" name="quote" value=(ev.id.to_hex()); }
             label class="visually-hidden" for="content" { (placeholder) }
             div class="compose-field" {
-                textarea id="content" name="content" rows="6" required placeholder=(placeholder)
+                textarea id="content" name="content" rows="6" placeholder=(placeholder)
                     h-get="/compose/suggest" h-trigger="input debounce:120ms" h-target="#suggest" h-swap="inner"
                     h-include="#content" h-selection="" h-busy="false" h-combobox="#suggest"
                     aria-autocomplete="list" aria-controls="suggest" {}
                 ul id="suggest" class="suggest" role="listbox" aria-label="Suggestions" {}
             }
+            (attachments_region(&[], None, false))
             @if let Some(q) = quoted { (q) }
             details class="schedule" {
                 summary { "Schedule" }
@@ -118,11 +120,11 @@ fn form(
                         option value="hours" selected { "hours" }
                         option value="days" { "days" }
                     }
-                    button type="submit" name="when" value="later" { "Schedule" }
+                    button type="submit" name="when" value="later" h-reset { "Schedule" }
                 }
             }
             div class="compose-actions" {
-                button type="submit" name="when" value="now" class="primary" { @if reply.is_some() { "Reply" } @else { "Post" } }
+                button type="submit" name="when" value="now" class="primary" h-reset { @if reply.is_some() { "Reply" } @else { "Post" } }
             }
         }
         (status.unwrap_or_else(|| html! { div id="compose-status" {} }))
@@ -132,6 +134,8 @@ fn form(
 #[derive(Deserialize)]
 pub struct PostForm {
     content: String,
+    #[serde(default)]
+    draft: String,
     reply: Option<String>,
     quote: Option<String>,
     when: Option<String>,
@@ -146,10 +150,21 @@ pub async fn submit(
     Form(f): Form<PostForm>,
 ) -> Response {
     let helm = shell::is_helm_request(&headers);
-    let content = f.content.trim().to_string();
+    let attached = app
+        .attachments
+        .lock()
+        .unwrap()
+        .get(&f.draft)
+        .cloned()
+        .unwrap_or_default();
+    let content = with_media(f.content.trim(), &attached);
     if content.is_empty() {
         return answer(&app, helm, Status::Problem("Write something first.".into()));
     }
+    let imetas: Vec<Vec<String>> = attached.iter().map(|a| a.imeta.clone()).collect();
+    let draft = f.draft.clone();
+    // Sent with this post, so they leave the form; a failure puts them back.
+    let take = |app: &App| app.attachments.lock().unwrap().remove(&draft);
     let reply = find(&app, f.reply.as_deref()).await;
     let quote = find(&app, f.quote.as_deref()).await;
     if (f.reply.is_some() && reply.is_none()) || (f.quote.is_some() && quote.is_none()) {
@@ -169,19 +184,22 @@ pub async fn submit(
             );
         };
         let at = Timestamp::now().as_secs() + delay.as_secs();
+        take(&app);
         let rx = app.core.schedule_note(
             String::new(),
             content,
             reply,
             mentions,
             quote,
-            Vec::new(),
+            imetas,
             satori_core::manager::PostKind::Note,
             at,
         );
         let render: signer::Render = Box::new(move |app, outcome| match outcome {
-            Outcome::Scheduled { at } => answer(app, helm, Status::Scheduled(at)),
-            Outcome::Failed(e) => answer(
+            Outcome::Scheduled { at } => answer_draft(app, helm, Status::Scheduled(at), &draft),
+            Outcome::Failed(e) => answer_keeping(
+                draft,
+                attached,
                 app,
                 helm,
                 Status::Problem(format!("Couldn't schedule it. {e}")),
@@ -194,9 +212,8 @@ pub async fn submit(
         });
         return signer::schedule(&app, rx, render).await;
     }
-    let rx = app
-        .core
-        .post_note(content, reply, mentions, quote, Vec::new());
+    take(&app);
+    let rx = app.core.post_note(content, reply, mentions, quote, imetas);
     let render: signer::Render = Box::new(move |app, outcome| {
         let status = match outcome {
             Outcome::Held {
@@ -212,15 +229,246 @@ pub async fn submit(
                 Status::Held(token, hold_secs)
             }
             Outcome::Done => Status::Posted,
-            Outcome::Failed(e) => Status::Failed(e),
+            Outcome::Failed(e) => {
+                return answer_keeping(draft, attached, app, helm, Status::Failed(e));
+            }
             Outcome::Undone => Status::Undone,
-            Outcome::Slow | Outcome::Scheduled { .. } => {
+            Outcome::Slow | Outcome::Scheduled { .. } | Outcome::Uploaded { .. } => {
                 Status::Problem("Still sending. It will finish in the background.".into())
             }
         };
-        answer(app, helm, status)
+        answer_draft(app, helm, status, &draft)
     });
     signer::publish(&app, rx, render).await
+}
+
+/// A file attached to a post being written.
+#[derive(Clone)]
+pub struct Attachment {
+    pub url: String,
+    /// The NIP-92 tag, element 0 = "imeta".
+    pub imeta: Vec<String>,
+}
+
+impl Attachment {
+    fn is_video(&self) -> bool {
+        self.imeta.iter().any(|e| e.starts_with("m video/"))
+    }
+}
+
+/// A compose form's own key for its attachments.
+fn new_draft() -> String {
+    let b: [u8; 12] = rand::random();
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// The post's words with each attachment's address, as NIP-92 asks: the
+/// tag describes a link the text carries. One already written stays put.
+fn with_media(text: &str, attached: &[Attachment]) -> String {
+    let mut out = text.to_owned();
+    for a in attached {
+        if !out.contains(&a.url) {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(&a.url);
+        }
+    }
+    out
+}
+
+/// `answer`, after a post that didn't go: its attachments go back to the
+/// form, which shows them again.
+fn answer_keeping(
+    draft: String,
+    attached: Vec<Attachment>,
+    app: &App,
+    helm: bool,
+    status: Status,
+) -> Response {
+    if !attached.is_empty() {
+        app.attachments
+            .lock()
+            .unwrap()
+            .insert(draft.clone(), attached);
+    }
+    answer_draft(app, helm, status, &draft)
+}
+
+/// `answer` for the composer: the attachments part comes along, emptied
+/// once the post is on its way, or with them back after a failure.
+fn answer_draft(app: &App, helm: bool, status: Status, draft: &str) -> Response {
+    if !helm {
+        return answer(app, helm, status);
+    }
+    let attached = app
+        .attachments
+        .lock()
+        .unwrap()
+        .get(draft)
+        .cloned()
+        .unwrap_or_default();
+    shell::fragment(html! {
+        (status_line(&status))
+        (attachments_region(&attached, None, true))
+    })
+}
+
+/// The files attached so far, the field to pick another, and Attach.
+/// Attach and Remove post the compose form to their own routes and
+/// replace only this part, so the words stay as they are; the file field
+/// comes back empty.
+fn attachments_region(attached: &[Attachment], error: Option<&str>, oob: bool) -> Markup {
+    html! {
+        div id="attachments" class="attachments" h-oob=[oob.then_some("outer")] {
+            @if !attached.is_empty() {
+                ul class="attached" {
+                    @for a in attached {
+                        li {
+                            @if a.is_video() {
+                                span class="attached-video" { "Video" }
+                            } @else {
+                                img src=(render::img_url(&a.url, true)) alt="";
+                            }
+                            button type="submit" class="quiet" formaction="/upload/remove" name="remove" value=(a.url)
+                                h-target="#attachments" h-swap="outer" aria-label="Remove this attachment" { "Remove" }
+                        }
+                    }
+                }
+            }
+            // With JavaScript, choosing a file sends it at once and the
+            // field hides behind its label; without, the plain field and
+            // Attach do it (the `scripting` media query picks, in CSS).
+            div class="attach" {
+                input id="attach-file" type="file" name="file" accept="image/*,video/*"
+                    h-post="/upload" h-trigger="change" h-include="#attach-file, #compose input[name=draft]"
+                    h-target="#attachments" h-swap="outer" h-indicator="#attachments";
+                label for="attach-file" class="attach-pick" {
+                    (crate::shell::icon(crate::shell::Icon::Image))
+                    span class="attach-idle" { "Add a picture or video" }
+                    span class="attach-busy" { "Uploading" }
+                }
+                button type="submit" class="attach-send" formaction="/upload" formenctype="multipart/form-data"
+                    h-target="#attachments" h-swap="outer" { "Attach" }
+            }
+            @if let Some(e) = error { p class="inline-error" role="alert" { (e) } }
+        }
+    }
+}
+
+/// The attachments part, placed: an upload's answer may come back through
+/// the signer, whose own placement is gone.
+fn attachments_answer(app: &App, helm: bool, draft: &str, error: Option<&str>) -> Response {
+    if !helm {
+        if let Some(e) = error {
+            app.flash(Flash::Error(e.to_owned()));
+        }
+        return Redirect::to("/new").into_response();
+    }
+    let attached = app
+        .attachments
+        .lock()
+        .unwrap()
+        .get(draft)
+        .cloned()
+        .unwrap_or_default();
+    let mut res = shell::fragment(attachments_region(&attached, error, false));
+    let h = res.headers_mut();
+    h.insert(
+        "H-Retarget",
+        axum::http::HeaderValue::from_static("#attachments"),
+    );
+    h.insert("H-Reswap", axum::http::HeaderValue::from_static("outer"));
+    res
+}
+
+/// Drafts with attachments kept at once; the oldest goes past this.
+const KEPT_DRAFTS: usize = 20;
+
+/// POST /upload: send the chosen file to your media server (Blossom) and
+/// attach it to the post being written.
+pub async fn upload(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    mut mp: axum::extract::Multipart,
+) -> Response {
+    let helm = shell::is_helm_request(&headers);
+    let mut draft = String::new();
+    let mut file: Option<(Vec<u8>, String)> = None;
+    while let Ok(Some(field)) = mp.next_field().await {
+        match field.name() {
+            Some("draft") => draft = field.text().await.unwrap_or_default(),
+            Some("file") if field.file_name().is_some_and(|n| !n.is_empty()) => {
+                let ct = field
+                    .content_type()
+                    .unwrap_or("application/octet-stream")
+                    .to_owned();
+                if let Ok(bytes) = field.bytes().await {
+                    file = Some((bytes.to_vec(), ct));
+                }
+            }
+            _ => {}
+        }
+    }
+    let Some((bytes, ct)) = file.filter(|(b, _)| !b.is_empty()) else {
+        return attachments_answer(&app, helm, &draft, Some("Choose a picture or video first."));
+    };
+    if !(ct.starts_with("image/") || ct.starts_with("video/")) {
+        return attachments_answer(
+            &app,
+            helm,
+            &draft,
+            Some("Only pictures and videos can be attached."),
+        );
+    }
+    let rx = app.core.blossom_upload(bytes, ct);
+    let render: signer::Render = Box::new(move |app, outcome| match outcome {
+        Outcome::Uploaded { url, imeta } => {
+            {
+                let mut all = app.attachments.lock().unwrap();
+                if all.len() >= KEPT_DRAFTS
+                    && !all.contains_key(&draft)
+                    && let Some(k) = all.keys().next().cloned()
+                {
+                    all.remove(&k);
+                }
+                all.entry(draft.clone())
+                    .or_default()
+                    .push(Attachment { url, imeta });
+            }
+            attachments_answer(app, helm, &draft, None)
+        }
+        Outcome::Failed(e) => {
+            attachments_answer(app, helm, &draft, Some(&format!("Couldn't upload it. {e}")))
+        }
+        _ => attachments_answer(
+            app,
+            helm,
+            &draft,
+            Some("Your media server is slow. Try attaching it again in a moment."),
+        ),
+    });
+    signer::publish(&app, rx, render).await
+}
+
+#[derive(Deserialize)]
+pub struct RemoveForm {
+    #[serde(default)]
+    draft: String,
+    remove: String,
+}
+
+/// POST /upload/remove: take an attachment off the post. The file stays
+/// on your media server.
+pub async fn remove_attachment(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Form(f): Form<RemoveForm>,
+) -> Response {
+    if let Some(list) = app.attachments.lock().unwrap().get_mut(&f.draft) {
+        list.retain(|a| a.url != f.remove);
+    }
+    attachments_answer(&app, shell::is_helm_request(&headers), &f.draft, None)
 }
 
 /// "in 2 hours" as a duration, within 1 minute and 999 days.
@@ -601,6 +849,34 @@ fn before_cursor(text: &str, cursor: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
+
+    fn attachment(url: &str) -> Attachment {
+        Attachment {
+            url: url.into(),
+            imeta: vec!["imeta".into(), format!("url {url}")],
+        }
+    }
+
+    #[test]
+    fn attachments_join_the_words_once() {
+        let a = attachment("https://b.example/1.png");
+        let b = attachment("https://b.example/2.mp4");
+        assert_eq!(
+            with_media("look", &[a.clone(), b.clone()]),
+            "look\nhttps://b.example/1.png\nhttps://b.example/2.mp4"
+        );
+        assert_eq!(
+            with_media("https://b.example/1.png first", std::slice::from_ref(&a)),
+            "https://b.example/1.png first",
+            "an address already written stays where it is"
+        );
+        assert_eq!(
+            with_media("", &[a]),
+            "https://b.example/1.png",
+            "a picture alone is a post"
+        );
+    }
+
     use super::*;
 
     #[test]

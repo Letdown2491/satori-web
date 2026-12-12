@@ -10,7 +10,7 @@ description = "Satori for the web: a single-user Nostr client server-rendered on
 # The core, pinned to a commit on satori-desktop's main (PLAN.md, "Where the
 # code lives"). For development, server/.cargo/config.toml points it at the
 # sibling checkout instead (CONTRIBUTING.md); that file is not committed.
-satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "2e47b76f5cf65595eacbc8e9e0da9040008fdd94", features = ["browser"] }
+satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "6ed6b470f37e646813cb06437e49ccf3ae85b250", features = ["browser"] }
 nostr = "0.45"
 axum = { version = "0.8", features = ["multipart"] }
 maud = { version = "0.27", features = ["axum"] }
@@ -18,6 +18,8 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_urlencoded = "0.7"
+# Only to read the core's loopback video proxy.
+reqwest = { version = "0.12", default-features = false, features = ["stream"] }
 rand = "0.8"
 sha2 = "0.10"
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
@@ -32,9 +34,15 @@ image = { version = "0.25", default-features = false }
 nostr-sdk = { version = "0.45", features = ["local-relay"] }
 
 [patch.crates-io]
-nostr-lmdb = { git = "https://github.com/Letdown2491/satori-desktop", rev = "2e47b76f5cf65595eacbc8e9e0da9040008fdd94" }
+nostr-lmdb = { git = "https://github.com/Letdown2491/satori-desktop", rev = "6ed6b470f37e646813cb06437e49ccf3ae85b250" }
 
 [profile.release]
 lto = "thin"
 strip = "symbols"
 codegen-units = 1
+
+# Dependencies build optimized even in development: decoding a photo with
+# an unoptimized image crate takes seconds. The server's own code stays
+# quick to rebuild.
+[profile.dev.package."*"]
+opt-level = 2

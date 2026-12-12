@@ -14,6 +14,7 @@
 mod assets;
 mod auth;
 mod form;
+mod media;
 mod pages;
 mod render;
 mod shell;
@@ -66,6 +67,8 @@ fn main() {
         held_reposts: Default::default(),
         notif_unread: Default::default(),
         notif_seen_before: Default::default(),
+        videos: Default::default(),
+        attachments: Default::default(),
     });
 
     let router = Router::new()
@@ -84,6 +87,10 @@ fn main() {
             get(pages::messages::thread).post(pages::messages::send),
         )
         .route("/settings/dm-relays", post(pages::settings::dm_relays))
+        .route(
+            "/settings/media-servers",
+            post(pages::settings::media_servers),
+        )
         .route("/settings/privacy", post(pages::settings::set_privacy))
         .route("/e/{id}", get(pages::thread::page))
         .route("/p/{id}", get(pages::profile::page))
@@ -109,6 +116,13 @@ fn main() {
         .route("/e/{id}/delete", post(pages::actions::delete))
         .route("/new", get(pages::compose::page))
         .route("/post", post(pages::compose::submit))
+        // A video may be up to the core's upload cap, 25 MB.
+        .route(
+            "/upload",
+            post(pages::compose::upload)
+                .layer(axum::extract::DefaultBodyLimit::max(26 * 1024 * 1024)),
+        )
+        .route("/upload/remove", post(pages::compose::remove_attachment))
         .route("/post/{token}", get(pages::compose::status))
         .route("/undo/{token}", post(pages::compose::undo))
         .route("/compose/suggest", get(pages::compose::suggest))
@@ -124,6 +138,7 @@ fn main() {
             post(signer::answer).layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
         .route("/img", get(render::img))
+        .route("/video", get(media::video))
         .route("/assets/{*path}", get(assets::serve))
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(&app),

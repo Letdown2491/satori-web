@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use axum::extract::{Query, State};
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
@@ -129,16 +129,23 @@ pub fn avatar(pk: Option<&PublicKey>, profile: Option<&Profile>, size: &str) -> 
 pub struct ImgQuery {
     u: String,
     t: Option<String>,
+    /// The post's author: a dead Blossom address heals from their servers.
+    a: Option<String>,
 }
 
 /// `/img?u=<url>`: the core fetches the picture (blocking private and
 /// local addresses, caching on disk) and the browser gets the bytes. `t=1`
-/// asks for the small rendition avatars use.
+/// asks for the small rendition avatars use; `a=<author>` lets a dead
+/// Blossom address heal from the author's other servers (NIP-B7).
 pub async fn img(State(app): State<Shared>, Query(q): Query<ImgQuery>) -> Response {
-    let mut rx = app.core.fetch_image(q.u);
+    let author = q.a.as_deref().and_then(|a| PublicKey::from_hex(a).ok());
+    let mut rx = match author {
+        Some(author) => app.core.fetch_image_from(q.u, author),
+        None => app.core.fetch_image(q.u),
+    };
     let got = tokio::time::timeout(Duration::from_secs(15), rx.recv()).await;
     let Ok(Some(Ok(image))) = got else {
-        return StatusCode::NOT_FOUND.into_response();
+        return blank();
     };
     let (bytes, mime) = match (q.t.is_some(), image.thumb) {
         (true, Some(thumb)) => (thumb, "image/png"),
@@ -172,10 +179,40 @@ pub async fn img(State(app): State<Shared>, Query(q): Query<ImgQuery>) -> Respon
     res
 }
 
+/// A 1×1 transparent PNG.
+const BLANK_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x60, 0x60, 0x60, 0x60,
+    0x00, 0x00, 0x00, 0x05, 0x00, 0x01, 0xA5, 0xF6, 0x45, 0x40, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45,
+    0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+/// A picture that couldn't be fetched: a transparent pixel, so the page
+/// shows the tile's own background rather than a broken-image icon (0.7's
+/// serveBlank). Not cached: it may load next time.
+fn blank() -> Response {
+    let mut res = BLANK_PNG.into_response();
+    let h = res.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
 /// A post's words with links: web addresses become links (opened without
 /// telling the site where they came from), `nostr:` mentions of people
 /// become their names, and mentions of posts link to them.
 pub fn content(text: &str, profiles: &HashMap<PublicKey, Profile>) -> Markup {
+    content_without(text, profiles, &[])
+}
+
+/// `content`, leaving out the links in `hidden`: the media under the
+/// words shows those.
+pub fn content_without(
+    text: &str,
+    profiles: &HashMap<PublicKey, Profile>,
+    hidden: &[String],
+) -> Markup {
     let mut parts: Vec<Markup> = Vec::new();
     let mut plain = String::new();
     // Blank lines around a post would show as empty space.
@@ -206,6 +243,10 @@ pub fn content(text: &str, profiles: &HashMap<PublicKey, Profile>) -> Markup {
             word = &word[..word.len() - 1];
         }
         let consumed = at + word.len();
+        if hidden.iter().any(|h| h == word) {
+            rest = &rest[consumed..];
+            continue;
+        }
         let link = if let Some(id) = word.strip_prefix("nostr:") {
             mention(id, profiles)
         } else if word.len() > "https://".len() {
@@ -225,6 +266,12 @@ pub fn content(text: &str, profiles: &HashMap<PublicKey, Profile>) -> Markup {
         }
         rest = &rest[consumed..];
     }
+    // A hidden link can leave blank lines behind it.
+    let plain = if hidden.is_empty() {
+        plain
+    } else {
+        plain.trim_end().to_owned()
+    };
     parts.push(html! { (plain) });
     html! { @for p in parts { (p) } }
 }
@@ -305,6 +352,12 @@ mod tests {
         assert!(html.ends_with(" &lt;b&gt;"), "text stays escaped: {html}");
         // Not at a word's start: left as text.
         assert_eq!(content("xhttps://a.b", &none).into_string(), "xhttps://a.b");
+    }
+
+    #[test]
+    fn the_blank_picture_is_a_picture() {
+        let img = image::load_from_memory(BLANK_PNG).unwrap();
+        assert_eq!((img.width(), img.height()), (1, 1));
     }
 
     #[test]

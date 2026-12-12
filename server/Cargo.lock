@@ -2033,7 +2033,7 @@ dependencies = [
 [[package]]
 name = "nostr-lmdb"
 version = "0.45.3"
-source = "git+https://github.com/Letdown2491/satori-desktop?rev=2e47b76f5cf65595eacbc8e9e0da9040008fdd94#2e47b76f5cf65595eacbc8e9e0da9040008fdd94"
+source = "git+https://github.com/Letdown2491/satori-desktop?rev=6ed6b470f37e646813cb06437e49ccf3ae85b250#6ed6b470f37e646813cb06437e49ccf3ae85b250"
 dependencies = [
  "async-utility",
  "flatbuffers",
@@ -2722,6 +2722,7 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "futures-core",
+ "futures-util",
  "http",
  "http-body",
  "http-body-util",
@@ -2741,12 +2742,14 @@ dependencies = [
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
+ "tokio-util",
  "tower",
  "tower-http",
  "tower-service",
  "url",
  "wasm-bindgen",
  "wasm-bindgen-futures",
+ "wasm-streams",
  "web-sys",
  "webpki-roots 1.0.12",
 ]
@@ -2849,7 +2852,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 [[package]]
 name = "satori-core"
 version = "0.18.0"
-source = "git+https://github.com/Letdown2491/satori-desktop?rev=2e47b76f5cf65595eacbc8e9e0da9040008fdd94#2e47b76f5cf65595eacbc8e9e0da9040008fdd94"
+source = "git+https://github.com/Letdown2491/satori-desktop?rev=6ed6b470f37e646813cb06437e49ccf3ae85b250#6ed6b470f37e646813cb06437e49ccf3ae85b250"
 dependencies = [
  "base64 0.22.1",
  "bech32",
@@ -2888,6 +2891,7 @@ dependencies = [
  "nostr-sdk",
  "qrcode",
  "rand 0.8.8",
+ "reqwest",
  "satori-core",
  "serde",
  "serde_json",
@@ -3711,6 +3715,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b1f9c3798725016c6ee5f2f57869ec0831e8bbc0ab0310a86e787e97f41389e"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "wasm-streams"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
+dependencies = [
+ "futures-util",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]

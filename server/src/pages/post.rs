@@ -75,17 +75,21 @@ pub fn card(
     let held = mine
         .and_then(|_| satori_core::filter::judge(&shown))
         .map(|r| r.label());
+    let assets = crate::media::assets(&shown);
+    let hidden = crate::media::hidden_links(&assets);
+    let words = render::content_without(&shown.content, profiles, &hidden);
     let body = html! {
         @if long {
             // A checkbox and its label: works without JavaScript.
             div class="fold" {
                 input type="checkbox" class="fold-toggle visually-hidden" id=(fold_id);
-                div class="content" { (render::content(&shown.content, profiles)) }
+                div class="content" { (words) }
                 label for=(fold_id) class="fold-more" { "Show more" }
             }
         } @else {
-            div class="content" { (render::content(&shown.content, profiles)) }
+            div class="content" { (words) }
         }
+        (crate::media::gallery(&assets, &author))
         @if let Some(m) = mine { (actions::bar(&shown, m)) }
     };
     html! {

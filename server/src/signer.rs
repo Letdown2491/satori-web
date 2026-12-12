@@ -84,6 +84,11 @@ pub enum Outcome {
     Undone,
     /// Still working when the page stopped waiting; it finishes anyway.
     Slow,
+    /// A file reached your media server: its address and NIP-92 tag.
+    Uploaded {
+        url: String,
+        imeta: Vec<String>,
+    },
 }
 
 pub type Render = Box<dyn FnOnce(&App, Outcome) -> Response + Send + Sync>;
@@ -236,6 +241,9 @@ pub async fn step(flow: &mut Flow) -> Option<Step> {
             Some(PublishEvent::Committed { .. }) => Some(Step::Ended(Outcome::Done)),
             Some(PublishEvent::Failed { error, .. }) => Some(Step::Ended(Outcome::Failed(error))),
             Some(PublishEvent::Undone { .. }) => Some(Step::Ended(Outcome::Undone)),
+            Some(PublishEvent::Uploaded { url, imeta }) => {
+                Some(Step::Ended(Outcome::Uploaded { url, imeta }))
+            }
             Some(_) => None,
             // The action ended without publishing: nothing needed changing.
             None => Some(Step::Ended(Outcome::Done)),

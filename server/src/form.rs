@@ -46,8 +46,10 @@ where
     }
 }
 
-/// A multipart body's text fields, URL-encoded. Satori's forms have no file
-/// fields yet, so a file is refused rather than quietly dropped.
+/// A multipart body's text fields, URL-encoded. File fields are left out:
+/// helm.js sends every field of the form, and the compose form's file
+/// field belongs to its Attach button (`/upload`, which reads files
+/// itself), not to Post.
 async fn urlencoded<S: Send + Sync>(req: Request, state: &S) -> Result<String, Response> {
     let bad = |e: String| (StatusCode::BAD_REQUEST, e).into_response();
     let mut mp = Multipart::from_request(req, state)
@@ -56,7 +58,7 @@ async fn urlencoded<S: Send + Sync>(req: Request, state: &S) -> Result<String, R
     let mut pairs: Vec<(String, String)> = Vec::new();
     while let Some(field) = mp.next_field().await.map_err(|e| bad(e.body_text()))? {
         if field.file_name().is_some() {
-            return Err(bad("This form doesn't take files.".into()));
+            continue;
         }
         let Some(name) = field.name().map(str::to_owned) else {
             continue;
@@ -120,12 +122,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_is_refused() {
+    async fn a_file_field_is_left_for_the_upload_route() {
         let got = read(
             "multipart/form-data; boundary=XyZ",
-            "--XyZ\r\nContent-Disposition: form-data; name=\"content\"; filename=\"a.txt\"\r\n\r\nhi\r\n--XyZ--\r\n",
+            "--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\nPNG\r\n\
+             --XyZ\r\nContent-Disposition: form-data; name=\"content\"\r\n\r\nhi\r\n\
+             --XyZ\r\nContent-Disposition: form-data; name=\"add\"\r\n\r\nfalse\r\n--XyZ--\r\n",
         )
         .await;
-        assert_eq!(got, Err(StatusCode::BAD_REQUEST));
+        assert_eq!(
+            got,
+            Ok(Fields {
+                content: "hi".into(),
+                add: false
+            })
+        );
     }
 }

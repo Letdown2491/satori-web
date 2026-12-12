@@ -427,3 +427,40 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .settings-row.stack { flex-direction: column; align-items: stretch; }
 .settings-row.stack button { align-self: flex-end; }
 .settings-row.stack textarea { min-height: 72px; }
+
+/* --- Media under a post's words: one picture at its own shape, two side
+   by side, more in a grid of four with a count on the last. --- */
+.media { display: grid; gap: 4px; margin-top: 8px; border-radius: 12px; overflow: hidden; max-width: 560px; }
+.media.two, .media.many { grid-template-columns: 1fr 1fr; }
+.media-item { position: relative; display: block; background: var(--panel); }
+.media img, .media video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.media.one img { height: auto; max-height: 520px; object-fit: contain; }
+.media.one video { height: auto; max-height: 520px; background: #000; }
+.media.two .media-item, .media.many .media-item { aspect-ratio: 1; }
+.media video { background: #000; }
+.media-more { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.45); color: #fff; font-size: 22px; font-weight: 600; }
+
+/* --- Attachments in the composer --- */
+.attachments { display: flex; flex-direction: column; gap: 8px; }
+.attached { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.attached li { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.attached img, .attached-video { width: 72px; height: 72px; border-radius: 8px; object-fit: cover; background: var(--panel); border: 1px solid var(--hairline); }
+.attached-video { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.attached button { font-size: 13px; padding: 2px 8px; }
+.attach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: calc(var(--body) * 0.88); }
+.attach input[type="file"] { flex: 1; min-width: 0; font: inherit; color: var(--ink); }
+.attach-pick { display: none; align-items: center; gap: 6px; padding: 6px 10px; margin-left: -10px; border-radius: 8px; cursor: pointer; color: var(--muted); }
+.attach-pick .icon { width: 18px; height: 18px; }
+.attach-pick:hover { color: var(--ink); background: var(--panel); }
+.attach-busy { display: none; }
+.attachments.h-loading .attach-idle { display: none; }
+.attachments.h-loading .attach-busy { display: inline; }
+.attachments.h-loading .attach-pick { pointer-events: none; }
+/* With JavaScript the label stands in for the field, which uploads on pick. */
+@media (scripting: enabled) {
+  .attach input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .attach-pick { display: inline-flex; }
+  .attach-send { display: none; }
+  .attach input[type="file"]:focus-visible + .attach-pick { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+}
+.attachments .inline-error { max-width: none; }
