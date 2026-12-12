@@ -375,6 +375,8 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .theme-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .theme-choice legend { padding: 0; margin-bottom: 8px; color: var(--ink); }
 .theme-choice label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.privacy-choice label { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: baseline; }
+.privacy-choice .settings-hint { grid-column: 2; margin: 0; }
 .settings section a { color: var(--vermilion); }
 .settings .settings-row.who a, .settings .settings-row > a[href^="/p/"] { color: var(--ink); text-decoration: none; }
 .settings form.settings-row { align-items: flex-end; }

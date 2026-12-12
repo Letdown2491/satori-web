@@ -84,6 +84,7 @@ fn main() {
             get(pages::messages::thread).post(pages::messages::send),
         )
         .route("/settings/dm-relays", post(pages::settings::dm_relays))
+        .route("/settings/privacy", post(pages::settings::set_privacy))
         .route("/e/{id}", get(pages::thread::page))
         .route("/p/{id}", get(pages::profile::page))
         .route("/p/{id}/posts", get(pages::profile::posts_fragment))

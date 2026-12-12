@@ -1,7 +1,7 @@
 //! Settings (#10), grouped as design.md names them: Account, Feed,
 //! Relays, Wallet, Appearance, Privacy, About, leaving out the groups
 //! that have nothing in them yet. 0.8.0 has Account, Feed, Appearance and
-//! About; 0.9.0 adds Relays (message relays first) and Wallet.
+//! About; 0.9.0 adds Relays (message relays first), Privacy and Wallet.
 //!
 //! Each change is a plain form that comes back to this page with a
 //! notice saying what happened.
@@ -14,6 +14,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
 use satori_core::manager::MuteRule;
+use satori_core::privacy::PrivacyMode;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{data_file, write_private};
@@ -92,6 +93,7 @@ pub async fn page(State(app): State<Shared>) -> Response {
     let words = satori_core::filter::words();
     let hashtags = satori_core::filter::hashtags();
     let theme = theme();
+    let privacy = satori_core::privacy::privacy_mode();
     let dm_relays = {
         let mut rx = app.core.dm_relays();
         tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
@@ -176,6 +178,30 @@ pub async fn page(State(app): State<Shared>) -> Response {
                         }
                     }
                     button { "Save" }
+                }
+            }
+
+            section aria-labelledby="s-privacy" {
+                h2 id="s-privacy" class="settings-group" { "Privacy" }
+                form method="post" action="/settings/privacy" class="settings-row" {
+                    fieldset class="theme-choice privacy-choice" {
+                        legend { "Connect through Tor" }
+                        @for (value, label, hint) in PRIVACY_MODES {
+                            label {
+                                input type="radio" name="mode" value=(mode_name(value)) checked[privacy == value];
+                                " " (label)
+                                span class="settings-hint" { (hint) }
+                            }
+                        }
+                    }
+                    button { "Save" }
+                }
+                p class="settings-hint pad" {
+                    @if satori_core::tor::available() {
+                        "Tor is set up. Relays and servers on .onion addresses always go through it."
+                    } @else {
+                        "Tor isn't set up on this server (TOR_SOCKS), so Balanced and Strict have no effect yet, and .onion relays can't be reached."
+                    }
                 }
             }
 
@@ -323,6 +349,46 @@ pub async fn dm_relays(State(app): State<Shared>, Form(f): Form<DmRelaysForm>) -
     let render: signer::Render =
         Box::new(move |app, outcome| back(app, outcome, done, "save your message relays"));
     signer::publish(&app, rx, render).await
+}
+
+/// The three modes, as 0.7 explained them.
+const PRIVACY_MODES: [(PrivacyMode, &str, &str); 3] = [
+    (PrivacyMode::Off, "Off", "Direct connections, the fastest."),
+    (
+        PrivacyMode::Balanced,
+        "Balanced",
+        "Relays and servers go through Tor, and connect directly when Tor is blocked, so nothing breaks, though that can reveal this server's address.",
+    ),
+    (
+        PrivacyMode::Strict,
+        "Strict",
+        "Everything goes through Tor and never directly: the most private, but slower, and what blocks Tor won't load.",
+    ),
+];
+
+fn mode_name(mode: PrivacyMode) -> &'static str {
+    match mode {
+        PrivacyMode::Off => "off",
+        PrivacyMode::Balanced => "balanced",
+        PrivacyMode::Strict => "strict",
+    }
+}
+
+#[derive(Deserialize)]
+pub struct PrivacyForm {
+    mode: PrivacyMode,
+}
+
+/// Save the privacy mode. The relays reconnect the new way at once.
+pub async fn set_privacy(State(app): State<Shared>, Form(f): Form<PrivacyForm>) -> Response {
+    app.core.set_privacy_mode(f.mode);
+    let label = PRIVACY_MODES
+        .iter()
+        .find(|(m, ..)| *m == f.mode)
+        .map(|(_, l, _)| *l)
+        .unwrap_or_default();
+    app.flash(Flash::Ok(format!("Privacy set to {label}.")));
+    shell::whole_page(Redirect::to("/settings").into_response(), "/settings")
 }
 
 #[derive(Deserialize)]
