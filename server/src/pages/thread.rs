@@ -25,7 +25,7 @@ use crate::form::Form;
 use crate::pages::actions::{self, Mine};
 use crate::pages::compose::{self, At, Status};
 use crate::pages::post::{self, Gathered, Place};
-use crate::render::sentence;
+use crate::render::{self, sentence};
 use crate::shell::{self, Nav};
 use crate::signer::{self, Outcome};
 use crate::state::{App, Flash, Held, Shared};
@@ -108,12 +108,12 @@ pub async fn page(
                             // Replies load in place, below what's showing.
                             @if comments {
                                 section id="comments" h-get={ "/e/" (link) "/comments" } h-trigger="load" h-target="#comments" h-swap="outer" h-push-url="false" {
-                                    p class="state" { "Loading comments…" }
+                                    (render::skeleton("Loading comments…"))
                                     noscript { p class="state" { a href={ "/e/" (link) "?replies=true#comments" } { "Show comments" } } }
                                 }
                             } @else {
                                 div id="replies" h-get={ "/e/" (link) "/replies" } h-trigger="load" h-target="#replies" h-swap="outer" {
-                                    p class="state" { "Loading replies…" }
+                                    (render::skeleton("Loading replies…"))
                                     noscript { p class="state" { a href={ "/e/" (link) "?replies=true" } { "Show replies" } } }
                                 }
                             }
@@ -392,7 +392,7 @@ pub async fn reply(
         shell::fragment(html! {
             div id="replies" h-get={ "/e/" (link) "/replies" } h-trigger={ "load delay:" (wait) "s" } h-target="#replies"
                 h-swap="outer" h-push-url="false" {
-                p class="state" { @if wait > 0 { "Your reply is on its way…" } @else { "Loading replies…" } }
+                @if wait > 0 { p class="state" { "Your reply is on its way…" } } @else { (render::skeleton("Loading replies…")) }
             }
             (actions::oob(compose::status_at(&status, At::Reply)))
             @if !failed {

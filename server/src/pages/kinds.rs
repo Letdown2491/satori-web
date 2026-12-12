@@ -6,7 +6,7 @@
 //! goes through the signer, so its answer names its own place
 //! (`H-Retarget`); without JavaScript each lands back on the post's page.
 
-use crate::render::sentence;
+use crate::render::{self, sentence};
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -486,7 +486,7 @@ pub async fn comment(
             html! {
                 section id="comments" h-get={ "/e/" (link) "/comments" } h-trigger={ "load delay:" (wait) "s" } h-target="#comments"
                     h-swap="outer" h-push-url="false" {
-                    p class="state" { @if wait > 0 { "Your comment is on its way…" } @else { "Loading comments…" } }
+                    @if wait > 0 { p class="state" { "Your comment is on its way…" } } @else { (render::skeleton("Loading comments…")) }
                 }
                 (actions::oob(compose::status_at(&status, At::Comment)))
             },

@@ -131,7 +131,7 @@ pub async fn page(
     } else {
         html! {
             div id="notifs" h-get={ (here) "&list=true" } h-trigger="load" h-target="#notifs" h-swap="outer" {
-                p class="state" { "Loading notifications…" }
+                (render::skeleton("Loading notifications…"))
                 noscript { p class="state" { a href={ (here) "&list=true" } { "Show notifications" } } }
             }
         }

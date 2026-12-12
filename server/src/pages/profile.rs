@@ -109,7 +109,7 @@ async fn render(app: &App, pk: PublicKey, with_posts: bool) -> Response {
                 Some(list) => (list),
                 None => {
                     div id="posts" h-get={ (link) "/posts" } h-trigger="load" h-target="#posts" h-swap="outer" {
-                        p class="state" { "Loading posts…" }
+                        (render::skeleton("Loading posts…"))
                         noscript { p class="state" { a href={ (link) "?posts=true" } { "Show posts" } } }
                     }
                 }

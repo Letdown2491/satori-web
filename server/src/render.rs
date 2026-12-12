@@ -387,6 +387,23 @@ pub fn dialog_id(what: &str) -> String {
     )
 }
 
+/// Placeholder rows where a list will appear (desktop's `skeleton_rows`,
+/// D115): a disc and three bars per row, static, with no shimmer.
+/// Screen readers hear `label` instead.
+pub fn skeleton(label: &str) -> Markup {
+    html! {
+        div class="skeleton" role="status" {
+            span class="visually-hidden" { (label) }
+            @for i in 0..4 {
+                div class={ "skeleton-row r" (i) } aria-hidden="true" {
+                    span class="disc" {}
+                    span class="bars" { span {} span {} span {} }
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
 

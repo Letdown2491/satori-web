@@ -1009,3 +1009,16 @@ a.draft-snippet:hover { text-decoration: underline; }
 .switch[aria-checked="true"]::after { background-color: var(--vermilion); background-image: radial-gradient(circle at 24px 50%, var(--on-vermilion) 6px, transparent 6.5px); }
 .zap-others { border-top: 1px solid var(--hairline); padding-top: 4px; }
 .zap-others .settings-group { padding-left: 0; }
+
+/* --- Skeleton rows (#38), desktop's states::skeleton_rows: where a
+   list will appear, a disc and three bars per row in the hairline
+   tone. Static: no shimmer, no motion (§4.2). --- */
+.skeleton-row { display: flex; gap: 12px; padding: 16px; border-bottom: 1px solid var(--hairline); }
+.skeleton-row .disc { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--hairline); }
+.skeleton-row .bars { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 4px; }
+.skeleton-row .bars span { display: block; height: 10px; border-radius: 5px; background: var(--hairline); }
+.skeleton-row .bars span:first-child { width: 30%; }
+.skeleton-row.r0 .bars span:nth-child(2) { width: 92%; } .skeleton-row.r0 .bars span:nth-child(3) { width: 67%; }
+.skeleton-row.r1 .bars span:nth-child(2) { width: 78%; } .skeleton-row.r1 .bars span:nth-child(3) { width: 53%; }
+.skeleton-row.r2 .bars span:nth-child(2) { width: 86%; } .skeleton-row.r2 .bars span:nth-child(3) { width: 61%; }
+.skeleton-row.r3 .bars span:nth-child(2) { width: 70%; } .skeleton-row.r3 .bars span:nth-child(3) { width: 45%; }
