@@ -17,6 +17,7 @@ use crate::state::{App, Flash};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Nav {
     Home,
+    Search,
     NewPost,
     Notifications,
     Messages,
@@ -167,6 +168,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                         (you)
                         nav aria-label="Main" {
                             a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
+                            a href="/search" aria-current=[current(Nav::Search)] { (icon(Icon::Search)) "Search" }
                             a href="/notifications" aria-current=[current(Nav::Notifications)] {
                                 (icon(Icon::Bell)) "Notifications" (dot("dot-side", unread, false))
                             }
@@ -194,6 +196,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                 }
                 nav class="tabs" aria-label="Main" {
                     a href="/" aria-current=[current(Nav::Home)] { (icon(Icon::Home)) "Home" }
+                    a href="/search" aria-current=[current(Nav::Search)] { (icon(Icon::Search)) "Search" }
                     a class="new-post" href="/new" aria-current=[current(Nav::NewPost)] { (icon(Icon::Plus)) "New post" }
                     a href="/notifications" aria-current=[current(Nav::Notifications)] {
                         span class="tab-icon" { (icon(Icon::Bell)) (dot("dot-tab", unread, false)) } "Notifications"
@@ -234,6 +237,7 @@ pub enum Icon {
     Dots,
     Mail,
     Image,
+    Search,
 }
 
 pub fn icon(which: Icon) -> Markup {
@@ -254,6 +258,7 @@ pub fn icon(which: Icon) -> Markup {
         Icon::Mail => {
             "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 6.5 12 13l8.5-6.5"
         }
+        Icon::Search => "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4.2-4.2",
         Icon::Image => {
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21"
         }

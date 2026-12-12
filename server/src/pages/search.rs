@@ -1,0 +1,223 @@
+//! Search (NIP-50; #14): people and posts, with 0.7's filters (`#tag`,
+//! `by:`, `p:`, `has:`, `site:`, `since:`, `until:`). The core does the
+//! asking (`Core::find`): dedicated search relays, and an author's own
+//! relays for `by:`.
+//!
+//! Results follow the typing: a short pause swaps just the results in
+//! place. Enter is an ordinary search, so its address can be shared and
+//! works without JavaScript. Something that is already an address (an
+//! npub, a note, an nevent) opens instead of being searched for.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Redirect, Response};
+use maud::{Markup, html};
+use nostr::prelude::*;
+use satori_core::manager::{FeedEvent, Profile};
+use serde::Deserialize;
+
+use crate::pages::actions::Mine;
+use crate::pages::post::{self, Place};
+use crate::render;
+use crate::shell::{self, Nav};
+use crate::state::App;
+use crate::state::Shared;
+
+/// How long a search waits for the relays.
+const DEADLINE: Duration = Duration::from_secs(8);
+/// People shown before "Show more".
+const PEOPLE_SHOWN: usize = 5;
+/// The shortest query searched as you type.
+const LIVE_MIN: usize = 2;
+
+const FILTERS: &str = "Filters: #tag · by:name · p:name · has:image · site:example.com · since:7d";
+
+#[derive(Deserialize, Default)]
+pub struct SearchQuery {
+    #[serde(default)]
+    q: String,
+}
+
+/// GET /search: the page, or with a query, its results.
+pub async fn page(State(app): State<Shared>, Query(sq): Query<SearchQuery>) -> Response {
+    let q = sq.q.trim().to_string();
+    if let Some(to) = address(&q) {
+        return Redirect::to(&to).into_response();
+    }
+    let results = if q.is_empty() {
+        None
+    } else {
+        Some(results(&app, &q).await)
+    };
+    let body = html! {
+        form class="search-form" method="get" action="/search" role="search" {
+            label for="search-q" class="visually-hidden" { "Search people and posts" }
+            input id="search-q" type="search" name="q" value=(q) autocomplete="off" autofocus[q.is_empty()]
+                placeholder="Search people and posts"
+                h-get="/search/results" h-trigger="input debounce:500ms" h-include="#search-q"
+                h-target="#search-results" h-swap="inner" h-push-url="false" h-sync="abort"
+                h-indicator="#search-results";
+            button type="submit" { "Search" }
+        }
+        div id="search-results" class="search-results" aria-live="polite" {
+            @match results {
+                Some(r) => (r),
+                None => (seek()),
+            }
+        }
+    };
+    let title = if q.is_empty() {
+        "Search".to_string()
+    } else {
+        format!("{q} · Search")
+    };
+    shell::page(&app, &title, Nav::Search, body)
+}
+
+/// GET /search/results: the results alone, for searching as you type.
+pub async fn live(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Query(sq): Query<SearchQuery>,
+) -> Response {
+    let q = sq.q.trim().to_string();
+    if !shell::is_helm_request(&headers) {
+        return Redirect::to(&format!("/search?q={}", urlencode(&q))).into_response();
+    }
+    if let Some(to) = address(&q) {
+        return shell::fragment(html! {
+            p class="state" { a href=(to) { "Open " (q) } }
+        });
+    }
+    if q.chars().count() < LIVE_MIN {
+        return shell::fragment(seek());
+    }
+    shell::fragment(results(&app, &q).await)
+}
+
+/// What shows before a search: the filters.
+fn seek() -> Markup {
+    html! {
+        div class="search-empty" {
+            p class="state" { "Search for people and posts." }
+            p class="settings-hint" { (FILTERS) }
+            p class="settings-hint" { a href="/relays" { "Browse a relay" } }
+        }
+    }
+}
+
+/// Where a query goes when it's already the address of something.
+fn address(q: &str) -> Option<String> {
+    let id = q.strip_prefix("nostr:").unwrap_or(q);
+    if id.starts_with("npub1") || id.starts_with("nprofile1") {
+        return satori_core::search::key_of(id).map(|pk| format!("/p/{}", render::npub(&pk)));
+    }
+    if id.starts_with("note1") || id.starts_with("nevent1") {
+        return post::parse_event_id(id).map(|e| format!("/e/{}", post::note_id(&e)));
+    }
+    None
+}
+
+async fn results(app: &App, q: &str) -> Markup {
+    let mut rx = app.core.find(q.to_string());
+    let answer = tokio::time::timeout(DEADLINE, async {
+        while let Some(ev) = rx.recv().await {
+            match ev {
+                FeedEvent::Found {
+                    people,
+                    notes,
+                    profiles,
+                } => return Ok((people, notes, profiles)),
+                FeedEvent::Failed(e) => return Err(e),
+                _ => {}
+            }
+        }
+        Err("The search stopped.".to_string())
+    })
+    .await;
+    let (people, notes, profiles) = match answer {
+        Ok(Ok(found)) => found,
+        Ok(Err(e)) => return problem(q, &e),
+        Err(_) => return problem(q, "The search relays didn't answer in time."),
+    };
+    let mut known: HashMap<PublicKey, Profile> =
+        profiles.into_iter().map(|p| (p.pubkey, p)).collect();
+    for p in &people {
+        known.entry(p.pubkey).or_insert_with(|| p.clone());
+    }
+    if people.is_empty() && notes.is_empty() {
+        return html! {
+            div class="search-empty" {
+                p class="state" { "Nothing found for “" (q) "”." }
+                p class="settings-hint" { (FILTERS) }
+            }
+        };
+    }
+    let mine = Mine::now(app);
+    let (shown, more) = people.split_at(people.len().min(PEOPLE_SHOWN));
+    html! {
+        @if !people.is_empty() {
+            section class="search-section" aria-labelledby="found-people" {
+                h2 id="found-people" class="settings-group" { "People" }
+                ul class="people" { @for p in shown { (person(p)) } }
+                @if !more.is_empty() {
+                    details class="more-people" {
+                        summary { "Show " (more.len()) " more" }
+                        ul class="people" { @for p in more { (person(p)) } }
+                    }
+                }
+            }
+        }
+        section class="search-section" aria-labelledby="found-posts" {
+            h2 id="found-posts" class="settings-group" { "Posts" }
+            @if notes.is_empty() {
+                p class="state" { "No posts found." }
+            } @else {
+                div class="feed" {
+                    @for ev in &notes { (post::card(ev, &known, Place::Feed, Some(&mine))) }
+                }
+            }
+        }
+    }
+}
+
+fn problem(q: &str, detail: &str) -> Markup {
+    html! {
+        div class="notice error" role="alert" {
+            p { "Couldn't search." }
+            p class="detail" { (detail) }
+            a class="button" href={ "/search?q=" (urlencode(q)) } { "Retry" }
+        }
+    }
+}
+
+/// One person found: picture, name, address and a line about them.
+fn person(p: &Profile) -> Markup {
+    let link = format!("/p/{}", render::npub(&p.pubkey));
+    let name = if p.name.is_empty() {
+        render::short_key(&p.pubkey)
+    } else {
+        p.name.clone()
+    };
+    html! {
+        li {
+            a class="person" href=(link) {
+                (render::avatar(Some(&p.pubkey), Some(p), "sm"))
+                span class="person-text" {
+                    span class="person-name" { (name) }
+                    @if !p.nip05.is_empty() { span class="person-address" { (p.nip05.trim_start_matches("_@")) } }
+                    @if !p.about.is_empty() { span class="person-about" { (p.about) } }
+                }
+            }
+        }
+    }
+}
+
+fn urlencode(s: &str) -> String {
+    serde_urlencoded::to_string([("", s)])
+        .map(|e| e[1..].to_string())
+        .unwrap_or_default()
+}

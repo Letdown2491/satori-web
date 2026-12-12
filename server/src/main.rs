@@ -74,6 +74,15 @@ fn main() {
     let router = Router::new()
         .route("/", get(pages::home::page))
         .route("/notifications", get(pages::notifications::page))
+        .route("/search", get(pages::search::page))
+        .route("/search/results", get(pages::search::live))
+        .route("/relays", get(pages::relays::browse))
+        .route("/relay", get(pages::relays::page))
+        .route("/relay/star", post(pages::relays::star_relay))
+        .route(
+            "/settings/search-relays",
+            post(pages::settings::search_relays),
+        )
         .route("/settings", get(pages::settings::page))
         .route("/settings/unmute", post(pages::settings::unmute))
         .route("/settings/mute-rule", post(pages::settings::mute_rule))

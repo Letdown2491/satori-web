@@ -8,5 +8,7 @@ pub mod messages;
 pub mod notifications;
 pub mod post;
 pub mod profile;
+pub mod relays;
+pub mod search;
 pub mod settings;
 pub mod thread;

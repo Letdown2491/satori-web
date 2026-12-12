@@ -102,6 +102,7 @@ pub async fn page(State(app): State<Shared>) -> Response {
             .flatten()
             .unwrap_or_default()
     };
+    let (search_notes, search_people) = satori_core::manager::Core::search_relays();
     // An empty list means uploads go to the core's default server.
     let media_servers = {
         let mut rx = app.core.fetch_media_servers();
@@ -173,6 +174,17 @@ pub async fn page(State(app): State<Shared>) -> Response {
                 form class="settings-row stack" method="post" action="/settings/dm-relays" {
                     label for="dm-relays" class="visually-hidden" { "Message relays, one per line" }
                     textarea id="dm-relays" name="relays" rows="3" placeholder="wss://relay.example.com" { (dm_relays.join("\n")) }
+                    button { "Save" }
+                }
+                h3 class="settings-label" { "Search relays" }
+                p class="settings-hint pad" {
+                    "Search asks these relays, which keep an index (NIP-50). Leave a list empty for Satori's choice."
+                }
+                form class="settings-row stack" method="post" action="/settings/search-relays" {
+                    label for="search-notes" { "For posts" }
+                    textarea id="search-notes" name="notes" rows="3" placeholder="wss://search.example.com" { (search_notes.join("\n")) }
+                    label for="search-people" { "For people" }
+                    textarea id="search-people" name="people" rows="3" placeholder="wss://search.example.com" { (search_people.join("\n")) }
                     button { "Save" }
                 }
                 h3 class="settings-label" { "Media servers" }
@@ -374,6 +386,41 @@ pub async fn dm_relays(State(app): State<Shared>, Form(f): Form<DmRelaysForm>) -
     let render: signer::Render =
         Box::new(move |app, outcome| back(app, outcome, done, "save your message relays"));
     signer::publish(&app, rx, render).await
+}
+
+#[derive(Deserialize)]
+pub struct SearchRelaysForm {
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    people: String,
+}
+
+/// Save the search relays (this server only). An empty list is Satori's
+/// own choice.
+pub async fn search_relays(State(app): State<Shared>, Form(f): Form<SearchRelaysForm>) -> Response {
+    let mut lists: Vec<Vec<String>> = Vec::new();
+    for text in [&f.notes, &f.people] {
+        let mut list: Vec<String> = Vec::new();
+        for word in text
+            .split(|c: char| c.is_whitespace() || c == ',')
+            .filter(|w| !w.is_empty())
+        {
+            let Some(url) = crate::pages::relays::relay_url(word) else {
+                app.flash(Flash::Error(format!("{word} isn't a relay address.")));
+                return shell::whole_page(Redirect::to("/settings").into_response(), "/settings");
+            };
+            if !list.contains(&url) {
+                list.push(url);
+            }
+        }
+        lists.push(list);
+    }
+    let people = lists.pop().unwrap_or_default();
+    let notes = lists.pop().unwrap_or_default();
+    satori_core::manager::Core::set_search_relays(notes, people);
+    app.flash(Flash::Ok("Search relays saved.".into()));
+    shell::whole_page(Redirect::to("/settings").into_response(), "/settings")
 }
 
 #[derive(Deserialize)]
