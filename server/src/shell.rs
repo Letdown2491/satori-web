@@ -131,6 +131,18 @@ pub fn bare_with(title: &str, head_extra: Option<Markup>, body: Markup) -> Respo
 
 /// A signed-in page: the shell around `body`.
 pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
+    page_with_heading(app, title, nav, None, body)
+}
+
+/// A signed-in page whose top bar holds `heading` in place of its title,
+/// as Home's holds the feed's source menu.
+pub fn page_with_heading(
+    app: &App,
+    title: &str,
+    nav: Nav,
+    heading: Option<Markup>,
+    body: Markup,
+) -> Response {
     let me = app.core.pubkey();
     let profile = me.and_then(|pk| app.core.profile_of(&pk));
     let name = match (&profile, me) {
@@ -169,7 +181,7 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
             (head(title, None))
             body h-boost {
                 div id="progress" aria-hidden="true" {}
-                div class="shell" {
+                div class="shell" id="top" {
                     aside class="sidebar" {
                         (you)
                         nav aria-label="Main" {
@@ -187,7 +199,10 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                     div {
                         header class="topbar" {
                             (you)
-                            h1 { (title) }
+                            @match heading {
+                                Some(h) => (h),
+                                None => h1 { (title) },
+                            }
                         }
                         main id="main" {
                             div h-error class="error-region" role="alert" aria-live="polite" {}
@@ -197,6 +212,11 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                                 None => {},
                             }
                             (body)
+                        }
+                        // Back to the top (design.md, Back to top): shown
+                        // once the reader is a few posts down.
+                        a class={ "to-top" @if nav == Nav::Home { " home" } } href="#top" h-scroll-up aria-label="Back to top" title="Back to top" {
+                            svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d="M12 19V5M5 12l7-7 7 7" {} }
                         }
                     }
                 }

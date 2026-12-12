@@ -284,7 +284,7 @@ pub async fn star_relay(State(app): State<Shared>, Form(f): Form<StarForm>) -> R
     shell::whole_page(Redirect::to(&back).into_response(), &back)
 }
 
-fn urlencode(s: &str) -> String {
+pub(crate) fn urlencode(s: &str) -> String {
     serde_urlencoded::to_string([("", s)])
         .map(|e| e[1..].to_string())
         .unwrap_or_default()

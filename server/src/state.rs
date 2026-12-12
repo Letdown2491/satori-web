@@ -18,6 +18,9 @@ pub struct App {
     /// The first home feed arms the core's background work, as desktop's
     /// first feed does; later loads refresh.
     pub bootstrapped: AtomicBool,
+    /// The new posts pill's "Hide until Satori restarts" (design.md, New
+    /// posts): this run of the server only.
+    pub new_posts_paused: AtomicBool,
     /// A message for the next page, after an action that reloads it (one
     /// person uses the server, so one slot is enough).
     pub flash: Mutex<Option<Flash>>,

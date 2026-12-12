@@ -14,11 +14,14 @@ Satori for the web looks and works like Satori for desktop, following the design
 - **Reply counts** beside the reply button, the only count a post shows.
 - **The chevron** at the end of a post's buttons opens who reacted, zapped and reposted, beneath them.
 - **A verified tick** after a name whose NIP-05 address checks out.
+- **Home's source and type.** The feed's title is its source, Follows, a hashtag or a relay, with a menu of the ones picked before and fields for a new one. Tabs under it pick the type: All, Notes, Articles, Photos, Videos or Polls. Relays can't be filtered by type yet, so the tabs are greyed out there.
+- **The new posts pill.** New posts no longer need a reload: "↑ 3 new posts" appears at the top of Home, and a click brings them in. Right-click it to hide it until Satori restarts or for good, and Settings, Feed brings it back.
+- **Back to top**, a round button at the bottom right once you're a few posts down. On phones, Home leaves it out, as Android does.
 
 ### Changed
 
 - Messages that pass on the core's own words now read as sentences.
-- helm.js is updated from 0.16.0 to 0.17.2, for copying to the clipboard and right-click menus that stay open on Linux and macOS.
+- helm.js is updated from 0.16.0 to 0.17.3, for copying to the clipboard, right-click menus that stay open on Linux and macOS, and a start-up fix.
 
 ## [0.9.0] - 2026-12-11
 

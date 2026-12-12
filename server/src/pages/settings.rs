@@ -50,35 +50,52 @@ impl Theme {
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
-struct Prefs {
+/// The web app's own settings, in the data folder. They're the server's,
+/// so they follow you to every browser you sign in from.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Prefs {
     #[serde(default)]
-    theme: Theme,
+    pub theme: Theme,
+    /// Settings, Feed: "Hide the new posts button" (design.md, New posts).
+    #[serde(default)]
+    pub new_posts_hidden: bool,
+    /// Home's recent sources, newest first, as their query strings
+    /// (`tag=nostr`, `relay=wss://…`).
+    #[serde(default)]
+    pub recent_sources: Vec<String>,
 }
 
-static THEME: RwLock<Option<Theme>> = RwLock::new(None);
+static PREFS: RwLock<Option<Prefs>> = RwLock::new(None);
 
-/// The theme every page draws with, read from the data folder once.
-pub fn theme() -> Theme {
-    if let Some(t) = *THEME.read().unwrap() {
-        return t;
+/// The settings, read from the data folder once.
+pub fn prefs() -> Prefs {
+    if let Some(p) = PREFS.read().unwrap().as_ref() {
+        return p.clone();
     }
-    let t = std::fs::read_to_string(data_file(PREFS_FILE))
+    let p: Prefs = std::fs::read_to_string(data_file(PREFS_FILE))
         .ok()
-        .and_then(|s| serde_json::from_str::<Prefs>(&s).ok())
-        .unwrap_or_default()
-        .theme;
-    *THEME.write().unwrap() = Some(t);
-    t
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    *PREFS.write().unwrap() = Some(p.clone());
+    p
+}
+
+/// Change the settings and save them.
+pub fn update_prefs(change: impl FnOnce(&mut Prefs)) -> std::io::Result<()> {
+    let mut p = prefs();
+    change(&mut p);
+    write_private(&data_file(PREFS_FILE), &serde_json::to_string(&p).unwrap())?;
+    *PREFS.write().unwrap() = Some(p);
+    Ok(())
+}
+
+/// The theme every page draws with.
+pub fn theme() -> Theme {
+    prefs().theme
 }
 
 fn save_theme(t: Theme) -> std::io::Result<()> {
-    write_private(
-        &data_file(PREFS_FILE),
-        &serde_json::to_string(&Prefs { theme: t }).unwrap(),
-    )?;
-    *THEME.write().unwrap() = Some(t);
-    Ok(())
+    update_prefs(|p| p.theme = t)
 }
 
 pub async fn page(State(app): State<Shared>) -> Response {
@@ -165,6 +182,23 @@ pub async fn page(State(app): State<Shared>) -> Response {
                 }
                 (rules("Muted words", "word", &words, "A word or phrase"))
                 (rules("Muted hashtags", "hashtag", &hashtags, "#hashtag"))
+                h3 class="settings-label" { "Home" }
+                @let paused = app.new_posts_paused.load(std::sync::atomic::Ordering::Relaxed);
+                @let hidden = prefs().new_posts_hidden;
+                div class="settings-row" {
+                    p {
+                        "New posts button"
+                        span class="settings-hint" {
+                            @if hidden { " · hidden" }
+                            @else if paused { " · hidden until Satori restarts" }
+                            @else { " · shown at the top of Home when posts arrive" }
+                        }
+                    }
+                    form method="post" action="/settings/new-posts" {
+                        input type="hidden" name="hidden" value=(if hidden || paused { "false" } else { "true" });
+                        button class="quiet" { @if hidden || paused { "Show" } @else { "Hide" } }
+                    }
+                }
             }
 
             section aria-labelledby="s-relays" {
@@ -524,4 +558,38 @@ pub async fn set_theme(State(app): State<Shared>, Form(f): Form<ThemeForm>) -> R
         ))),
     }
     shell::whole_page(Redirect::to("/settings").into_response(), "/settings")
+}
+
+#[derive(Deserialize)]
+pub struct NewPostsForm {
+    hidden: bool,
+}
+
+/// Settings, Feed: "Hide the new posts button". Showing it again also
+/// undoes "Hide until Satori restarts".
+pub async fn set_new_posts(State(app): State<Shared>, Form(f): Form<NewPostsForm>) -> Response {
+    match update_prefs(|p| p.new_posts_hidden = f.hidden) {
+        Ok(()) => {
+            if !f.hidden {
+                app.new_posts_paused
+                    .store(false, std::sync::atomic::Ordering::Relaxed);
+            }
+            app.flash(Flash::Ok(
+                if f.hidden {
+                    "The new posts button is hidden."
+                } else {
+                    "The new posts button shows again."
+                }
+                .into(),
+            ))
+        }
+        Err(e) => app.flash(Flash::Error(format!(
+            "Couldn't save that. {}",
+            sentence(&e.to_string())
+        ))),
+    }
+    shell::whole_page(
+        Redirect::to("/settings#s-feed").into_response(),
+        "/settings",
+    )
 }

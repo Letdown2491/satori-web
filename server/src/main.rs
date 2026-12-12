@@ -64,6 +64,7 @@ fn main() {
         sessions: auth::Sessions::load(https),
         signer: signer::Hub::default(),
         bootstrapped: AtomicBool::new(false),
+        new_posts_paused: AtomicBool::new(false),
         flash: Default::default(),
         held: Default::default(),
         held_reposts: Default::default(),
@@ -78,6 +79,8 @@ fn main() {
 
     let router = Router::new()
         .route("/", get(pages::home::page))
+        .route("/new-posts", get(pages::home::new_posts_piece))
+        .route("/new-posts/hide", post(pages::home::hide_new_posts))
         .route("/notifications", get(pages::notifications::page))
         .route("/search", get(pages::search::page))
         .route("/search/results", get(pages::search::live))
@@ -92,6 +95,7 @@ fn main() {
         .route("/settings/unmute", post(pages::settings::unmute))
         .route("/settings/mute-rule", post(pages::settings::mute_rule))
         .route("/settings/theme", post(pages::settings::set_theme))
+        .route("/settings/new-posts", post(pages::settings::set_new_posts))
         .route("/notifications/dot", get(pages::notifications::dot))
         .route("/messages", get(pages::messages::page))
         .route("/messages/to", get(pages::messages::to))

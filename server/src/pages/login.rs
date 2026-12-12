@@ -315,7 +315,7 @@ pub async fn signed_in(app: &App, pk: PublicKey, browser: bool) -> Response {
         app.signer.unlink().await;
     }
     let cookie = app.sessions.start();
-    let mut res = shell::whole_page(home::render(app).await, "/");
+    let mut res = shell::whole_page(home::render(app, &home::Feed::follows()).await, "/");
     res.headers_mut().insert(header::SET_COOKIE, cookie);
     res
 }

@@ -693,3 +693,52 @@ a.draft-snippet:hover { text-decoration: underline; }
 .wallet .inline-error { max-width: none; }
 .wallet .notice { margin: 0; }
 .wallet .notice form { display: block; margin: 8px 0 0; }
+
+/* --- Home's source and type (design.md, Home; D161, D162) --- */
+.source-menu { position: relative; min-width: 0; }
+.source-menu > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 4px; border-radius: 8px;
+    padding: 2px 6px; margin: -2px -6px; }
+.source-menu > summary::-webkit-details-marker { display: none; }
+.source-menu > summary:hover { background: var(--panel); }
+.source-menu > summary h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-menu > summary .icon { width: 16px; height: 16px; color: var(--muted); }
+.source-menu .menu { position: absolute; top: calc(100% + 8px); left: -6px; z-index: 20; min-width: 260px; background: var(--panel);
+    border: 1px solid var(--hairline); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+.source-menu .menu a { display: flex; gap: 8px; }
+.source-menu .check { width: 1em; color: var(--vermilion); }
+.source-field { display: grid; gap: 4px; padding: 6px 12px; }
+.source-field label { font-size: calc(var(--body) * 0.81); color: var(--muted); }
+.source-field input { width: 100%; box-sizing: border-box; }
+.feed-types { display: flex; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--hairline); overflow-x: auto; scrollbar-width: none; }
+.feed-types a, .feed-types span { padding: 10px 8px 8px; color: var(--muted); text-decoration: none; white-space: nowrap;
+    border-bottom: 2px solid transparent; font-size: calc(var(--body) * 0.88); font-weight: 500; }
+.feed-types a:hover { color: var(--ink); }
+.feed-types [aria-current="page"] { color: var(--ink); border-bottom-color: var(--vermilion); }
+.feed-types [aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+
+/* --- New posts (design.md, New posts; D164): a pill at the top center
+   of the column while posts wait. --- */
+.new-posts { position: sticky; top: 56px; z-index: 9; height: 0; display: flex; justify-content: center; }
+.new-pill { height: fit-content; margin-top: 8px; padding: 6px 14px; border-radius: 999px; background: var(--vermilion); color: #fff;
+    font-size: calc(var(--body) * 0.88); font-weight: 500; text-decoration: none; box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
+.new-pill:hover { filter: brightness(1.06); }
+
+/* --- Back to top (design.md, Back to top; D161): a round button at the
+   bottom right, once the reader is a few posts down. Where the browser
+   can't tie it to the scroll position, it shows while scrolling up. --- */
+.to-top { position: fixed; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 12; width: 44px; height: 44px;
+    display: grid; place-items: center; border-radius: 50%; background: var(--panel); color: var(--ink);
+    border: 1px solid var(--hairline); box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); opacity: 0; visibility: hidden; transition: opacity 0.2s; }
+.to-top .icon { width: 20px; height: 20px; }
+.to-top:hover { background: var(--washi); }
+.to-top.h-scroll-up { opacity: 1; visibility: visible; }
+@supports (animation-timeline: scroll()) {
+    .to-top { animation: to-top-shows linear both; animation-timeline: scroll(root); animation-range: 600px 700px; }
+}
+@keyframes to-top-shows { from { opacity: 0; visibility: hidden; } to { opacity: 1; visibility: visible; } }
+/* On phones Home has the new posts pill and the Home tab instead, as Android does. */
+@media (max-width: 899px) { .to-top.home { display: none; } }
+@media (min-width: 900px) {
+    /* At the column's bottom right, however wide the window. */
+    .to-top { position: sticky; bottom: 24px; margin: -44px 0 0 calc(max(0px, 50% - 440px) + 580px); }
+}
