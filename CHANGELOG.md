@@ -34,6 +34,11 @@ Satori for the web looks and works like Satori for desktop, following the design
 - **Errors** for comments and bookmarks gained a Retry button, and an empty thread says "No replies yet. Be the first."
 - **Back to top** shows with reduced motion on, without the fade.
 
+### Fixed
+
+- **Pictures on networks with broken IPv6.** Since 0.9.0's in-process transport, a connection tried only the first address a name gave, so pictures, uploads and GIFs could fail where IPv6 is broken. Every address is tried now, IPv4 and IPv6 in turn.
+- **A relay you allow at home stays a relay.** Allowing a relay on your own network also let pictures in other people's posts reach that machine. Only relay connections are exempt now; every picture and file fetch is screened.
+
 ## [0.9.0] - 2026-12-11
 
 Satori for the web is now the Rust server alone. It catches up with the TypeScript app on everything that matters (messages, Tor, media, search, every kind of post, drafts, the wallet and Docker), and the TypeScript app is retired.
