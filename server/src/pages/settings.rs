@@ -50,9 +50,21 @@ impl Theme {
     }
 }
 
+/// A zap amount kept as a pill on the zap sheet, with an optional
+/// message (desktop's `zap_presets`).
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+pub struct ZapPreset {
+    pub sats: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub message: String,
+}
+
+/// The most presets kept, as desktop: a row, not a list.
+pub const PRESET_CAP: usize = 8;
+
 /// The web app's own settings, in the data folder. They're the server's,
 /// so they follow you to every browser you sign in from.
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Prefs {
     #[serde(default)]
     pub theme: Theme,
@@ -63,6 +75,63 @@ pub struct Prefs {
     /// (`tag=nostr`, `relay=wss://…`).
     #[serde(default)]
     pub recent_sources: Vec<String>,
+    /// The zap sheet's pills; empty means the built-ins.
+    #[serde(default)]
+    pub zap_presets: Vec<ZapPreset>,
+    /// A tap on the bolt zaps at once (desktop's default); off, it opens
+    /// the zap sheet.
+    #[serde(default = "on")]
+    pub zap_instant: bool,
+    /// What that tap sends, in sats.
+    #[serde(default = "instant_sats")]
+    pub zap_instant_sats: u64,
+}
+
+fn on() -> bool {
+    true
+}
+
+fn instant_sats() -> u64 {
+    21
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Prefs {
+            theme: Theme::default(),
+            new_posts_hidden: false,
+            recent_sources: Vec::new(),
+            zap_presets: Vec::new(),
+            zap_instant: on(),
+            zap_instant_sats: instant_sats(),
+        }
+    }
+}
+
+impl Prefs {
+    /// The pills: the saved ones, or desktop's built-ins.
+    pub fn presets(&self) -> Vec<ZapPreset> {
+        if self.zap_presets.is_empty() {
+            [21, 100, 500, 1000, 2100, 5000]
+                .into_iter()
+                .map(|sats| ZapPreset {
+                    sats,
+                    message: String::new(),
+                })
+                .collect()
+        } else {
+            self.zap_presets.iter().take(PRESET_CAP).cloned().collect()
+        }
+    }
+
+    /// What a tap on the bolt sends, kept in desktop's range.
+    pub fn instant_sats(&self) -> u64 {
+        if (1..=100_000).contains(&self.zap_instant_sats) {
+            self.zap_instant_sats
+        } else {
+            instant_sats()
+        }
+    }
 }
 
 static PREFS: RwLock<Option<Prefs>> = RwLock::new(None);

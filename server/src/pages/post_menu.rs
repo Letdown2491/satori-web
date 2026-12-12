@@ -117,6 +117,9 @@ fn menu(ev: &Event, mine: &Mine, pinned: bool, place: Place) -> Markup {
                 }))
             } @else {
                 (action("mute-author", None, "Mute author"))
+                hr;
+                // Desktop's long press on the bolt.
+                a role="menuitem" href={ (base) "/zap" } { "Zap an amount" }
             }
         }
     }

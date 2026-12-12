@@ -94,16 +94,8 @@ pub fn copy_line(text: &str, shown: &str, fallback: &str) -> Markup {
 /// profile's npub, for the copy page.
 pub fn block(targets: &[PaymentTarget], lud16: Option<&str>, owner: &str) -> Markup {
     let lud16 = lud16.map(str::trim).filter(|z| !z.is_empty());
-    let shown: Vec<(usize, &PaymentTarget)> = targets
-        .iter()
-        .take(payto::MAX_TARGETS)
-        .enumerate()
-        .filter(|(_, t)| !payto::duplicates_zap_address(t, lud16))
-        .collect();
-    let (rows, cells): (Vec<_>, Vec<_>) = shown
-        .iter()
-        .partition(|(_, t)| t.target_type == "lightning");
-    if lud16.is_none() && shown.is_empty() {
+    let others = others(targets, lud16);
+    if lud16.is_none() && others.is_none() {
         return html! {};
     }
     html! {
@@ -115,31 +107,54 @@ pub fn block(targets: &[PaymentTarget], lud16: Option<&str>, owner: &str) -> Mar
                     (copy_line(z, z, &format!("/p/{owner}/copy/zap")))
                 }
             }
-            @for (i, t) in &rows {
-                p class="pay-row" {
-                    button type="button" class="pay-target" popovertarget=(card_id(*i)) {
-                        (mark(&t.target_type))
-                        span class="pay-name" { (payto::display_name(&t.target_type)) }
-                        span class="pay-address" { (t.authority) }
-                    }
+            @if let Some(o) = others { (o) }
+        }
+    }
+}
+
+/// Their targets besides the zap address, each opening its card: a
+/// Lightning target on a row of its own, the rest in a grid. None when
+/// there are none (a Lightning target with the zap address is what a
+/// zap already pays).
+pub fn others(targets: &[PaymentTarget], lud16: Option<&str>) -> Option<Markup> {
+    let lud16 = lud16.map(str::trim).filter(|z| !z.is_empty());
+    let shown: Vec<(usize, &PaymentTarget)> = targets
+        .iter()
+        .take(payto::MAX_TARGETS)
+        .enumerate()
+        .filter(|(_, t)| !payto::duplicates_zap_address(t, lud16))
+        .collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let (rows, cells): (Vec<_>, Vec<_>) = shown
+        .iter()
+        .partition(|(_, t)| t.target_type == "lightning");
+    Some(html! {
+        @for (i, t) in &rows {
+            p class="pay-row" {
+                button type="button" class="pay-target" popovertarget=(card_id(*i)) {
+                    (mark(&t.target_type))
+                    span class="pay-name" { (payto::display_name(&t.target_type)) }
+                    span class="pay-address" { (t.authority) }
                 }
             }
-            @if !cells.is_empty() {
-                ul class="pay-grid" aria-label="Other ways to pay" {
-                    @for (i, t) in &cells {
-                        li {
-                            button type="button" class="pay-target" popovertarget=(card_id(*i)) {
-                                (mark(&t.target_type))
-                                span class="pay-name" { (payto::display_name(&t.target_type)) }
-                                @if let Some(net) = network_label(t) { span class="pay-net" { (net) } }
-                            }
+        }
+        @if !cells.is_empty() {
+            ul class="pay-grid" aria-label="Other ways to pay" {
+                @for (i, t) in &cells {
+                    li {
+                        button type="button" class="pay-target" popovertarget=(card_id(*i)) {
+                            (mark(&t.target_type))
+                            span class="pay-name" { (payto::display_name(&t.target_type)) }
+                            @if let Some(net) = network_label(t) { span class="pay-net" { (net) } }
                         }
                     }
                 }
             }
-            @for (i, t) in &shown { (card(*i, t)) }
         }
-    }
+        @for (i, t) in &shown { (card(*i, t)) }
+    })
 }
 
 fn card_id(i: usize) -> String {

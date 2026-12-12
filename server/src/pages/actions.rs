@@ -49,9 +49,6 @@ pub const REACTIONS: &[(&str, &str)] = &[
     ("🍆", "eggplant"),
 ];
 
-/// A tap on zap sends this much, as desktop's default does.
-const ZAP_SATS: u64 = 21;
-
 /// How long a list menu waits for the account's lists from the store.
 const LISTS_READ: Duration = Duration::from_secs(2);
 
@@ -62,7 +59,10 @@ pub struct Mine {
     reposted: HashSet<EventId>,
     bookmarked: HashSet<EventId>,
     zapped: HashSet<EventId>,
-    wallet: bool,
+    pub wallet: bool,
+    /// What a tap on the bolt sends, or None when the tap opens the zap
+    /// sheet (Settings, instant zap).
+    instant: Option<u64>,
 }
 
 impl Mine {
@@ -80,6 +80,10 @@ impl Mine {
                 core.wallet().status(),
                 satori_core::wallet::Status::Ready(_)
             ),
+            instant: {
+                let p = crate::pages::settings::prefs();
+                p.zap_instant.then(|| p.instant_sats())
+            },
         }
     }
 
@@ -93,6 +97,7 @@ impl Mine {
             bookmarked: HashSet::new(),
             zapped: HashSet::new(),
             wallet: false,
+            instant: Some(21),
         }
     }
 
@@ -151,13 +156,19 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
                 }
             }
 
-            @if mine.wallet {
+            // Desktop's bolt: a tap zaps the instant amount, or with
+            // instant zap off opens the sheet; the post menu's "Zap an
+            // amount" opens it either way.
+            @if let (true, Some(sats)) = (mine.wallet, mine.instant) {
                 form method="post" action={ (base) "/zap" } h-target=(target) h-swap="outer"
                     h-optimistic="class:on" h-optimistic-target={ "#zap-" (k) } {
                     button id={ "zap-" (k) } class=[zapped.then_some("on")]
-                        aria-label={ @if zapped { "Zapped. Zap " (ZAP_SATS) " more sats" } @else { "Zap " (ZAP_SATS) " sats" } }
-                        title={ "Zap " (ZAP_SATS) " sats" } { (icon(Icon::Zap)) }
+                        aria-label={ @if zapped { "Zapped. Zap " (sats) " more sats" } @else { "Zap " (sats) " sats" } }
+                        title={ "Zap " (sats) " sats" } { (icon(Icon::Zap)) }
                 }
+            } @else if mine.instant.is_none() {
+                a id={ "zap-" (k) } href={ (base) "/zap" } class=[zapped.then_some("on")]
+                    aria-label=(if zapped { "Zapped. Zap again" } else { "Zap" }) title="Zap" { (icon(Icon::Zap)) }
             } @else {
                 a href="/wallet" class="off" aria-label="Zap (connect a wallet first)" title="Connect a wallet to zap" {
                     (icon(Icon::Zap))
@@ -452,35 +463,81 @@ pub async fn repost(
     signer::publish(&app, rx, render).await
 }
 
-/// Zap the post's author the default amount through the connected wallet.
+#[derive(Deserialize, Default)]
+pub struct ZapForm {
+    /// The amount; none is a tap on the bolt, the instant amount.
+    #[serde(default)]
+    sats: Option<String>,
+    #[serde(default)]
+    message: String,
+    /// "1": sign the request with a throwaway key.
+    #[serde(default)]
+    anon: Option<String>,
+    /// "sheet" when it came from the zap sheet.
+    #[serde(default)]
+    from: String,
+}
+
+/// POST /e/{id}/zap: a tap on the bolt, or the zap sheet's Zap.
 pub async fn zap(
     State(app): State<Shared>,
     Path(id): Path<String>,
     headers: HeaderMap,
+    Form(f): Form<ZapForm>,
 ) -> Response {
     let helm = shell::is_helm_request(&headers);
     let Some(ev) = find(&app, &id).await else {
         return gone();
     };
-    if !Mine::now(&app).wallet {
-        return settle(
-            &app,
-            helm,
-            &ev,
-            Some(Status::Problem("Connect a wallet to zap.".into())),
-        );
+    let sheet = f.from == "sheet";
+    let sats = match f.sats.as_deref().map(str::trim) {
+        None | Some("") if !sheet => Some(crate::pages::settings::prefs().instant_sats()),
+        Some(n) => crate::pages::zap::amount(n),
+        None => None,
+    };
+    let message = f.message.trim().to_string();
+    let problem = if !Mine::now(&app).wallet {
+        Some("Connect a wallet to zap.".to_string())
+    } else if sats.is_none() {
+        Some("How many sats? A whole number, up to 100,000,000.".to_string())
+    } else if message.chars().count() > satori_core::wallet::MESSAGE_CAP {
+        Some(format!(
+            "A message can be up to {} characters.",
+            satori_core::wallet::MESSAGE_CAP
+        ))
+    } else {
+        None
+    };
+    if let Some(problem) = problem {
+        if sheet {
+            return crate::pages::zap::again(
+                &app,
+                &ev,
+                f.sats.as_deref(),
+                &f.message,
+                f.anon.is_some(),
+                &problem,
+            )
+            .await;
+        }
+        return settle(&app, helm, &ev, Some(Status::Problem(problem)));
     }
-    let rx = app.core.zap(
-        ev.clone(),
-        ZAP_SATS * 1000,
-        String::new(),
-        satori_core::wallet::ZapPrivacy::Attributed,
-    );
+    let privacy = if f.anon.is_some() {
+        satori_core::wallet::ZapPrivacy::Anonymous
+    } else {
+        satori_core::wallet::ZapPrivacy::Attributed
+    };
+    let rx = app
+        .core
+        .zap(ev.clone(), sats.unwrap_or(0) * 1000, message, privacy);
     let render: signer::Render = Box::new(move |app, outcome| {
         let outcome = match outcome {
             Outcome::Failed(reason) => Outcome::Failed(zap_reason(&reason)),
             other => other,
         };
+        if sheet {
+            return crate::pages::zap::done(app, &ev, outcome);
+        }
         settle(app, helm, &ev, outcome_toast(outcome))
     });
     signer::zap(&app, rx, render).await

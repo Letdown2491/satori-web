@@ -150,7 +150,12 @@ fn main() {
         .route("/e/{id}/lists", get(pages::actions::lists_page))
         .route("/e/{id}/list", post(pages::actions::list))
         .route("/e/{id}/repost", post(pages::actions::repost))
-        .route("/e/{id}/zap", post(pages::actions::zap))
+        .route(
+            "/e/{id}/zap",
+            get(pages::zap::page).post(pages::actions::zap),
+        )
+        .route("/zap/presets", post(pages::zap::presets))
+        .route("/zap/instant", post(pages::zap::instant))
         .route("/e/{id}/delete", post(pages::actions::delete))
         .route("/e/{id}/menu", get(pages::post_menu::page))
         .route("/e/{id}/copy/{what}", get(pages::post_menu::copy_page))
