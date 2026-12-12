@@ -106,10 +106,15 @@ fn menu(ev: &Event, mine: &Mine, pinned: bool, place: Place) -> Markup {
                 } @else {
                     (action("pin", Some(true), "Pin to profile"))
                 }
-                form method="post" action={ (base) "/delete" } h-target=(target) h-swap="outer"
-                    h-confirm="Delete this post? Relays are asked to remove it, but some may keep a copy." {
-                    button role="menuitem" class="danger" { "Delete" }
-                }
+                // Not a menu item: choosing one closes the menu, and the
+                // dialog lives inside it.
+                @let dialog = render::dialog_id("delete");
+                button type="button" class="danger" popovertarget=(dialog) { "Delete" }
+                (render::confirm(&dialog, "Delete this post?", "Relays are asked to remove it, but some may keep a copy.", html! {
+                    form method="post" action={ (base) "/delete" } h-target=(target) h-swap="outer" {
+                        button type="submit" class="primary" { "Delete post" }
+                    }
+                }))
             } @else {
                 (action("mute-author", None, "Mute author"))
             }

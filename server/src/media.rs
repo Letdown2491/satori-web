@@ -255,7 +255,10 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
                     Asset::Picture { url, dim, alt } => {
                         @let hidden = if shown.len() == 1 { tall_hidden(*dim) } else { None };
                         div class={ "media-item" @if hidden.is_some() { " tall" } } {
-                            a class="media-link" href=(picture_url(url, author)) target="_blank" rel="noopener" {
+                            // Named by the picture's description, or as a
+                            // picture when it has none.
+                            a class="media-link" href=(picture_url(url, author)) target="_blank" rel="noopener"
+                                aria-label=[alt.as_deref().is_none_or(|a| a.trim().is_empty()).then_some("Open the picture")] {
                                 img src=(picture_url(url, author)) alt=(alt.as_deref().unwrap_or("")) loading="lazy" decoding="async"
                                     width=[dim.map(|(w, _)| w)] height=[dim.map(|(_, h)| h)];
                                 @if let Some(pct) = hidden {

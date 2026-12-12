@@ -70,11 +70,14 @@ pub fn section(app: &App, from: From) -> Markup {
                     }
                     @if let Some(b) = info.balance_msat { p class="wallet-balance" { (sats(b)) " sats" } }
                     p class="settings-hint" { "Zaps go out as NIP-57 requests, and your wallet pays the invoice." }
-                    form method="post" action="/wallet/disconnect" h-target="#wallet" h-swap="outer"
-                        h-confirm="Disconnect this wallet? Zaps stop until you connect one again." {
-                        (back)
-                        button type="submit" class="quiet" { "Disconnect" }
-                    }
+                    @let dialog = crate::render::dialog_id("wallet");
+                    button type="button" class="quiet" popovertarget=(dialog) { "Disconnect" }
+                    (crate::render::confirm(&dialog, "Disconnect this wallet?", "Zaps stop until you connect one again.", html! {
+                        form method="post" action="/wallet/disconnect" h-target="#wallet" h-swap="outer" {
+                            (back)
+                            button type="submit" class="primary" { "Disconnect wallet" }
+                        }
+                    }))
                 }
                 Status::Connecting => {
                     p class="wallet-state" { "Reaching the wallet…" }

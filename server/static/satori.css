@@ -16,17 +16,22 @@
 :root {
     --washi: #15140F; --panel: #1E1C16; --hairline: #322E25; --ink: #E9E3D6;
     --muted: #8C8376; --vermilion: #DF6A4F; --ok: #8A9A7B; --warn: #CFA14E; --error: #DC5C43;
+    /* Text on a vermilion button: washi in dark (5.5:1), white in light
+       (6.0:1); white on dark vermilion is 3.3:1, under AA. */
+    --on-vermilion: #15140F;
     color-scheme: dark;
 }
 :root[data-theme="light"] {
     --washi: #E3DAC4; --panel: #D9CFB5; --hairline: #C9BD9F; --ink: #191714;
     --muted: #5C574E; --vermilion: #B23A26; --ok: #6F7D5E; --warn: #9A7320; --error: #9E2B1C;
+    --on-vermilion: #FFFFFF;
     color-scheme: light;
 }
 @media (prefers-color-scheme: light) {
     :root:not([data-theme="dark"]) {
         --washi: #E3DAC4; --panel: #D9CFB5; --hairline: #C9BD9F; --ink: #191714;
         --muted: #5C574E; --vermilion: #B23A26; --ok: #6F7D5E; --warn: #9A7320; --error: #9E2B1C;
+        --on-vermilion: #FFFFFF;
         color-scheme: light;
     }
 }
@@ -58,8 +63,8 @@ button, .button {
     border-radius: 8px; padding: 8px 16px; cursor: pointer; text-decoration: none; display: inline-block;
 }
 button:hover, .button:hover { border-color: var(--muted); color: var(--ink); }
-button.primary, .button.primary { background: var(--vermilion); border-color: var(--vermilion); color: #fff; }
-button.primary:hover, .button.primary:hover { filter: brightness(1.08); color: #fff; }
+button.primary, .button.primary { background: var(--vermilion); border-color: var(--vermilion); color: var(--on-vermilion); }
+button.primary:hover, .button.primary:hover { filter: brightness(1.08); color: var(--on-vermilion); }
 button.quiet { background: none; border-color: transparent; color: var(--muted); padding: 4px 8px; }
 button.quiet:hover { color: var(--ink); }
 button.danger, .menu button.danger { color: var(--vermilion); }
@@ -67,7 +72,8 @@ input[type="text"], input[type="search"], input[type="url"], input[type="number"
     font: inherit; color: var(--ink); background: var(--washi); border: 1px solid var(--hairline);
     border-radius: 8px; padding: 8px 12px; width: 100%;
 }
-input:focus, textarea:focus, select:focus { border-color: var(--muted); outline: none; }
+/* Fields show focus by their border; radios and checkboxes keep the ring. */
+input:not([type="radio"], [type="checkbox"]):focus, textarea:focus, select:focus { border-color: var(--ink); outline: none; }
 textarea { resize: vertical; min-height: 96px; }
 
 /* --- The shell (design.md, Navigation). Narrow: a header with your
@@ -259,7 +265,7 @@ body:has(.h-copied[data-copy="link"]) .copied-note [data-copy="link"],
 body:has(.h-copied[data-copy="json"]) .copied-note [data-copy="json"] { display: inline; }
 .deleted { border-bottom: 1px solid var(--hairline); }
 
-.post .content a { color: var(--vermilion); text-decoration: none; }
+.post .content a { color: var(--muted); text-decoration: underline; }
 .post .content a:hover { text-decoration: underline; }
 .post .content .mention { font-weight: 500; }
 
@@ -304,7 +310,7 @@ a.button { display: inline-block; padding: 6px 12px; border-radius: 8px; border:
 .profile-name { margin: 8px 16px 0; font: 600 calc(var(--body) * 1.4)/1.2 "Source Serif 4", Georgia, serif; overflow-wrap: anywhere; }
 .profile-handle { margin: 2px 16px 0; color: var(--muted); font-size: calc(var(--body) * 0.88); overflow-wrap: anywhere; }
 .profile-about { margin: 10px 16px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.profile-about a { color: var(--vermilion); text-decoration: none; }
+.profile-about a { color: var(--muted); text-decoration: underline; }
 .follow { display: flex; align-items: center; gap: 8px; }
 .inline-error { margin: 0; color: var(--error); font-size: calc(var(--body) * 0.81); max-width: 220px; }
 .section-label { margin: 0; padding: 12px 16px 4px; font-size: calc(var(--body) * 0.81); font-weight: 600; color: var(--muted); }
@@ -424,7 +430,7 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .theme-choice label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .privacy-choice label { display: grid; grid-template-columns: auto 1fr; column-gap: 6px; align-items: baseline; }
 .privacy-choice .settings-hint { grid-column: 2; margin: 0; }
-.settings section a { color: var(--vermilion); }
+.settings section a { color: var(--muted); text-decoration: underline; }
 .settings .settings-row.who a, .settings .settings-row > a[href^="/p/"] { color: var(--ink); text-decoration: none; }
 .settings form.settings-row { align-items: flex-end; }
 
@@ -465,7 +471,7 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .dm-msg.theirs .dm-text { background: var(--panel); border-bottom-left-radius: 4px; }
 .dm-msg.mine .dm-text { background: color-mix(in srgb, var(--vermilion) 18%, var(--washi)); border-bottom-right-radius: 4px; }
 .dm-text a { color: inherit; }
-.dm-meta { margin-top: 2px; color: var(--muted); font-size: calc(var(--body) * 0.75); }
+.dm-meta { margin-top: 2px; color: var(--muted); font-size: max(12px, calc(var(--body) * 0.75)); }
 .dm-send { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; padding: 12px 16px; background: var(--washi); border-top: 1px solid var(--hairline); }
 .dm-send textarea { flex: 1; min-width: 0; min-height: 44px; line-height: 1.45; }
 .dm-send .inline-error { flex-basis: 100%; margin: 0; }
@@ -548,10 +554,10 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 
 /* --- Cards for each kind of post (#15), after desktop's views/cards.rs:
    a small kicker naming the kind, a title, muted details. --- */
-.post .kicker { margin: 2px 0 0; font-size: calc(var(--body) * 0.75); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--vermilion); }
+.post .kicker { margin: 2px 0 0; font-size: max(12px, calc(var(--body) * 0.75)); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--vermilion); }
 .post .card-title { margin: 2px 0 0; font: 600 calc(var(--body) * 1.12)/1.3 "Source Serif 4", Georgia, serif; color: var(--ink); }
 .post .card-meta { margin: 4px 0 0; font-size: calc(var(--body) * 0.88); color: var(--muted); }
-.post .card-meta a { color: var(--vermilion); }
+.post .card-meta a { color: var(--muted); text-decoration: underline; }
 .post .card-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .post .price { margin: 2px 0 0; color: var(--vermilion); font-weight: 600; }
 .chip.sold { color: var(--ink); border-color: var(--ink); }
@@ -583,7 +589,7 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .prose p, .prose ul, .prose ol, .prose blockquote, .prose table { margin: 0 0 1em; }
 .prose h1, .prose h2, .prose h3, .prose h4 { font-family: "Source Serif 4", Georgia, serif; font-weight: 600; line-height: 1.25; margin: 1.4em 0 0.5em; }
 .prose h1 { font-size: 1.5em; } .prose h2 { font-size: 1.3em; } .prose h3 { font-size: 1.12em; } .prose h4 { font-size: 1em; }
-.prose a { color: var(--vermilion); }
+.prose a { color: var(--muted); text-decoration: underline; }
 .prose img { display: block; max-width: 100%; height: auto; border-radius: 8px; margin: 1em 0; }
 .prose blockquote { padding-left: 14px; border-left: 3px solid var(--hairline); color: var(--muted); }
 .prose hr { border: 0; border-top: 1px solid var(--hairline); margin: 1.6em 0; }
@@ -630,7 +636,7 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .chip-button { font: inherit; font-size: calc(var(--body) * 0.88); padding: 4px 12px; border-radius: 999px; border: 1px solid var(--hairline);
     background: none; color: var(--ink); cursor: pointer; }
 .chip-button:hover { border-color: var(--muted); }
-.chip-button.on { background: var(--vermilion); border-color: var(--vermilion); color: var(--washi); }
+.chip-button.on { background: var(--vermilion); border-color: var(--vermilion); color: var(--on-vermilion); }
 
 /* Sound, and YouTube behind its thumbnail until Play. */
 .media audio, audio.media-audio { display: block; width: 100%; min-height: 40px; }
@@ -645,7 +651,7 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 
 /* A quoted post, framed inside the one quoting it. */
 .quote { margin-top: 8px; max-width: 560px; }
-.quote > a { font-size: calc(var(--body) * 0.88); color: var(--vermilion); }
+.quote > a { font-size: calc(var(--body) * 0.88); color: var(--muted); text-decoration: underline; }
 .quote .post { border: 1px solid var(--hairline); border-radius: 12px; padding: 10px 12px; }
 .quote .post .avatar { width: 24px; height: 24px; }
 .quote.missing { color: var(--muted); }
@@ -719,7 +725,7 @@ a.draft-snippet:hover { text-decoration: underline; }
 /* --- New posts (design.md, New posts; D164): a pill at the top center
    of the column while posts wait. --- */
 .new-posts { position: sticky; top: 56px; z-index: 9; height: 0; display: flex; justify-content: center; }
-.new-pill { height: fit-content; margin-top: 8px; padding: 6px 14px; border-radius: 999px; background: var(--vermilion); color: #fff;
+.new-pill { height: fit-content; margin-top: 8px; padding: 6px 14px; border-radius: 999px; background: var(--vermilion); color: var(--on-vermilion);
     font-size: calc(var(--body) * 0.88); font-weight: 500; text-decoration: none; box-shadow: 0 4px 12px rgb(0 0 0 / 0.2); }
 .new-pill:hover { filter: brightness(1.06); }
 
@@ -736,6 +742,13 @@ a.draft-snippet:hover { text-decoration: underline; }
     .to-top { animation: to-top-shows linear both; animation-timeline: scroll(root); animation-range: 600px 700px; }
 }
 @keyframes to-top-shows { from { opacity: 0; visibility: hidden; } to { opacity: 1; visibility: visible; } }
+/* Reduced motion turns animations off, but this one only ties showing to
+   the scroll position: keep it, without the fade. */
+@media (prefers-reduced-motion: reduce) {
+    @supports (animation-timeline: scroll()) {
+        .to-top { animation: to-top-shows steps(1, end) both !important; animation-timeline: scroll(root) !important; animation-range: 600px 700px !important; }
+    }
+}
 /* On phones Home has the new posts pill and the Home tab instead, as Android does. */
 @media (max-width: 899px) { .to-top.home { display: none; } }
 @media (min-width: 900px) {
@@ -792,7 +805,7 @@ a.draft-snippet:hover { text-decoration: underline; }
 .alt-badge { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); z-index: 1; }
 .media-item.tall .alt-badge { bottom: auto; top: 8px; }
 .alt-badge > summary { list-style: none; cursor: pointer; display: inline-block; padding: 2px 6px; border-radius: 4px;
-    font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: #fff; background: rgb(0 0 0 / 0.6); }
+    font-size: 12px; font-weight: 700; letter-spacing: 0.04em; color: #fff; background: rgb(0 0 0 / 0.6); }
 .alt-badge > summary::-webkit-details-marker { display: none; }
 .alt-badge > summary:focus-visible { outline: 2px solid var(--vermilion); outline-offset: 2px; }
 .alt-badge p { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; max-height: 40vh; overflow: auto;
@@ -812,3 +825,61 @@ a.draft-snippet:hover { text-decoration: underline; }
 .media.one:has(> video.r1x1) { width: min(100%, 520px); }
 .media.one:has(> video.r3x4) { width: min(100%, 390px); }
 .media.one:has(> video.r9x16) { width: min(100%, 293px); }
+
+/* Links (desktop's D23): muted and underlined at rest, vermilion on hover.
+   Vermilion is a seal, not text; light vermilion is 4.3:1 on washi. */
+.post .content a:hover, .profile-about a:hover, .settings section a:hover, .post .card-meta a:hover, .prose a:hover, .quote > a:hover { color: var(--vermilion); }
+
+/* --- Narrow screens with large text (design.md, Accessibility: nothing
+   clips or overlaps). The menus under a post open from the button row's
+   left edge on phones, so a nested reply's menu stays on screen, and the
+   profile's buttons wrap under the avatar when they don't fit. --- */
+@media (max-width: 599px) {
+    .post .actions { position: relative; }
+    .post .actions .act-menu { position: static; }
+    .post .actions .act-menu .menu { left: 0; right: auto; max-width: 100%; }
+    .post .actions .menu.reactions { grid-template-columns: repeat(auto-fill, 40px); width: min(262px, 100%); }
+    .profile-head { flex-wrap: wrap; row-gap: 8px; }
+    .profile-actions { flex-wrap: wrap; margin-left: auto; }
+}
+/* Media clips its corners, so a video's focus ring sits inside them. */
+.media :focus-visible { outline-offset: -3px; }
+/* A closed menu takes no room: Chrome still lays out a closed details'
+   content, and a menu past the column's edge made phones scroll sideways. */
+.act-menu:not([open]) > .menu, .post .actions .act-menu:not([open]) > .menu.reactions { display: none; }
+
+/* --- Dialogs (design.md, States, dialogs and messages): a question, a
+   sentence, and the buttons on the right with the main one last. Corners
+   14, as sheets and dialogs have. --- */
+.dialog { margin: auto; width: min(420px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--hairline); border-radius: 14px;
+    background: var(--panel); color: var(--ink); box-shadow: 0 12px 40px rgb(0 0 0 / 0.35); text-align: left; }
+.dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+.dialog h2 { margin: 0 0 8px; font-size: calc(var(--body) * 1.06); font-weight: 600; }
+.dialog p { margin: 0 0 20px; color: var(--muted); }
+.dialog-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.dialog-buttons form { display: contents; }
+/* The header keeps one line: a long name truncates rather than pushing
+   the time and ⋮ onto lines of their own. The opened post's full date may
+   still wrap. */
+.post header { flex-wrap: nowrap; min-width: 0; }
+.post header .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post header .time, .post header .verified, .post header .post-more { flex: none; }
+.post.opened header { flex-wrap: wrap; }
+/* The narrowest phones, or large text: replies indent less, so a depth 3
+   reply keeps room for its buttons. */
+@media (max-width: 399px) {
+    .reply.d1 { margin-left: 12px; }
+    .reply.d2 { margin-left: 24px; }
+    .reply.d3 { margin-left: 36px; }
+    .more-replies > summary { margin-left: 36px; }
+    .post .actions { gap: 0; }
+    .post .actions button, .post .actions a, .post .actions .act-menu > summary, .post .actions .chevron { padding-left: 6px; padding-right: 6px; }
+}
+/* A dialog opened from a menu sits inside it in the page: its buttons
+   keep the app's button look, not the menu's rows. */
+.dialog .dialog-buttons button { display: inline-block; width: auto; text-align: center; padding: 8px 16px; border: 1px solid var(--hairline);
+    border-radius: 8px; background: var(--washi); color: var(--ink); font-weight: 500; }
+.dialog .dialog-buttons button:hover { border-color: var(--muted); }
+.dialog .dialog-buttons button.primary { background: var(--vermilion); border-color: var(--vermilion); color: var(--on-vermilion); }
+.dialog .dialog-buttons button.primary:hover { filter: brightness(1.08); }
+@media (max-width: 399px) { .post .actions .count { margin-right: 4px; } }

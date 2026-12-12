@@ -394,7 +394,12 @@ pub async fn comments(app: &App, ev: &Event) -> Markup {
         section id="comments" aria-labelledby="comments-h" {
             h2 id="comments-h" class="settings-group" { (heading) }
             @if let Some(e) = &g.failed {
-                div class="notice error" role="alert" { p { "Couldn't load the comments." } p class="detail" { (e) } }
+                div class="notice error" role="alert" {
+                    p { "Couldn't load the comments." }
+                    p class="detail" { (e) }
+                    a class="button" href={ "/e/" (link) } h-get={ "/e/" (link) "/comments" } h-target="#comments" h-swap="outer"
+                        h-push-url="false" { "Retry" }
+                }
             } @else if g.notes.is_empty() {
                 p class="state" { (empty) }
             }

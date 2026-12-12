@@ -22,11 +22,17 @@ Satori for the web looks and works like Satori for desktop, following the design
 - **Tall pictures** are limited to a portrait shape in feeds, with a note saying how much is hidden, and show in full in the opened post, where pictures are never cropped to squares.
 - **An ALT badge** on pictures that have a description opens it in place.
 - **Videos keep their size** while they load: the shape their post gives, or 16:9. A tall video narrows instead of growing past the column.
+- **Confirmations are dialogs**, with a question, a sentence and a button that says what it does ("Delete post", "Delete draft", "Disconnect wallet"). They work without JavaScript too, so deleting a post always asks first.
 
 ### Changed
 
 - Messages that pass on the core's own words now read as sentences.
 - helm.js is updated from 0.16.0 to 0.17.3, for copying to the clipboard, right-click menus that stay open on Linux and macOS, and a start-up fix.
+- **Links in posts** are muted and underlined, turning vermilion on hover, as desktop's are. Vermilion links were under the contrast bar in the light theme.
+- **Accessibility pass.** Primary buttons meet AA contrast in dark mode, radios show a focus ring, text fields show focus with an ink border, pictures without a description are still named, and the zap button says when you've zapped. Small text stays at 12px or more.
+- **Narrow screens and large text.** Nothing scrolls sideways at 320px with large text: closed menus take no room, the menus under a post stay on screen, replies indent less, and long names truncate.
+- **Errors** for comments and bookmarks gained a Retry button, and an empty thread says "No replies yet. Be the first."
+- **Back to top** shows with reduced motion on, without the fade.
 
 ## [0.9.0] - 2026-12-11
 

@@ -36,7 +36,11 @@ pub async fn bookmarks(State(app): State<Shared>) -> Response {
     let saved = app.core.bookmarked_set().len();
     let body = html! {
         @if let Some(e) = &g.failed {
-            div class="notice error" role="alert" { p { "Couldn't load your bookmarks." } p class="detail" { (e) } }
+            div class="notice error" role="alert" {
+                p { "Couldn't load your bookmarks." }
+                p class="detail" { (e) }
+                a class="button" href="/bookmarks" { "Retry" }
+            }
         } @else if g.notes.is_empty() && saved == 0 {
             p class="state" { "Nothing saved yet. Bookmark a post from the buttons under it." }
         } @else if g.notes.is_empty() {

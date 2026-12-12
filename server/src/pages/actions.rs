@@ -155,7 +155,8 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
                 form method="post" action={ (base) "/zap" } h-target=(target) h-swap="outer"
                     h-optimistic="class:on" h-optimistic-target={ "#zap-" (k) } {
                     button id={ "zap-" (k) } class=[zapped.then_some("on")]
-                        aria-label={ "Zap " (ZAP_SATS) " sats" } title={ "Zap " (ZAP_SATS) " sats" } { (icon(Icon::Zap)) }
+                        aria-label={ @if zapped { "Zapped. Zap " (ZAP_SATS) " more sats" } @else { "Zap " (ZAP_SATS) " sats" } }
+                        title={ "Zap " (ZAP_SATS) " sats" } { (icon(Icon::Zap)) }
                 }
             } @else {
                 a href="/wallet" class="off" aria-label="Zap (connect a wallet first)" title="Connect a wallet to zap" {

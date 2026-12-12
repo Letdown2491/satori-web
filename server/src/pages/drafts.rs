@@ -303,10 +303,13 @@ fn draft_row(row: &DraftRow) -> Markup {
                     }
                 }
             }
-            form method="post" action={ "/drafts/" (row.handle) "/delete" } h-target="#drafts" h-swap="outer"
-                h-confirm="Delete this draft? It goes from your relays too." {
-                button class="quiet" type="submit" aria-label={ "Delete draft: " (snippet) } { "Delete" }
-            }
+            @let dialog = crate::render::dialog_id("draft");
+            button class="quiet" type="button" popovertarget=(dialog) aria-label={ "Delete draft: " (snippet) } { "Delete" }
+            (crate::render::confirm(&dialog, "Delete this draft?", "It goes from your relays too.", html! {
+                form method="post" action={ "/drafts/" (row.handle) "/delete" } h-target="#drafts" h-swap="outer" {
+                    button class="primary" type="submit" { "Delete draft" }
+                }
+            }))
         }
     }
 }

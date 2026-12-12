@@ -170,7 +170,7 @@ async fn replies(app: &App, id: EventId) -> Markup {
                         h-get={ "/e/" (post::note_id(&id)) "/replies" } h-target="#replies" h-swap="outer" { "Check again" }
                 }
             } @else if g.notes.is_empty() {
-                p class="state" { "No replies yet." }
+                p class="state" { "No replies yet. Be the first." }
             }
             (list.top(&outside))
             (post::counts_loader(&g.notes))

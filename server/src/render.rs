@@ -358,6 +358,35 @@ pub fn sentence(s: &str) -> String {
     }
 }
 
+/// A confirmation (design.md, States, dialogs and messages): a question
+/// for a title, a sentence, then Cancel and the button that does it, on
+/// the right with the main one last. `form` is the form that acts, its
+/// submit button named for what it does ("Delete post", not "OK"). Opened
+/// by `confirm_opener`, it is a declarative popover, so it works without
+/// JavaScript.
+pub fn confirm(id: &str, title: &str, sentence: &str, form: Markup) -> Markup {
+    html! {
+        div id=(id) popover class="dialog" role="alertdialog" aria-labelledby={ (id) "-t" } aria-describedby={ (id) "-d" } {
+            h2 id={ (id) "-t" } { (title) }
+            p id={ (id) "-d" } { (sentence) }
+            div class="dialog-buttons" {
+                button type="button" popovertarget=(id) popovertargetaction="hide" { "Cancel" }
+                (form)
+            }
+        }
+    }
+}
+
+/// A fresh id for a [`confirm`] dialog: the same menu can be on a page
+/// twice (its ⋮ and its right-click), so the post's id isn't enough.
+pub fn dialog_id(what: &str) -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    format!(
+        "confirm-{what}-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    )
+}
+
 #[cfg(test)]
 mod tests {
 
