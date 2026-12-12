@@ -782,19 +782,19 @@ fn calendar_card(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Plac
     }
 }
 
-/// When an event happens. A date-only event (31922) has no time; a timed
+/// When an event happens. A date event (31922) is whole days; a timed
 /// one (31923) shows UTC, as the server can't know the reader's zone.
 fn when(c: &calendar::CalendarData) -> String {
     let at = |s: u64| {
-        if c.kind == 31922 {
+        if c.is_dates() {
             render::date(Timestamp::from(s))
         } else {
             render::full_time(Timestamp::from(s))
         }
     };
-    match c.end {
-        Some(end) if end > c.start => format!("{} to {}", at(c.start), at(end)),
-        _ => at(c.start),
+    match c.shown_end() {
+        Some(end) => format!("{} to {}", at(c.start), at(end)),
+        None => at(c.start),
     }
 }
 

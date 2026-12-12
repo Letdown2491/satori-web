@@ -10,7 +10,7 @@ description = "Satori for the web: a single-user Nostr client server-rendered on
 # The core, pinned to a commit on satori-desktop's main (PLAN.md, "Where the
 # code lives"). For development, server/.cargo/config.toml points it at the
 # sibling checkout instead (CONTRIBUTING.md); that file is not committed.
-satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "53ff01c36046d0c707f143f007eff58c64917a3b", features = ["browser"] }
+satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "14aa316b088db65713fb7d4821e325b52f8b5379", features = ["browser"] }
 nostr = "0.45"
 axum = { version = "0.8", features = ["multipart"] }
 maud = { version = "0.27", features = ["axum"] }
@@ -35,7 +35,7 @@ image = { version = "0.25", default-features = false }
 nostr-sdk = { version = "0.45", features = ["local-relay"] }
 
 [patch.crates-io]
-nostr-lmdb = { git = "https://github.com/Letdown2491/satori-desktop", rev = "53ff01c36046d0c707f143f007eff58c64917a3b" }
+nostr-lmdb = { git = "https://github.com/Letdown2491/satori-desktop", rev = "14aa316b088db65713fb7d4821e325b52f8b5379" }
 
 [profile.release]
 lto = "thin"
