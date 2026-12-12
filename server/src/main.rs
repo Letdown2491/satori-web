@@ -116,6 +116,7 @@ fn main() {
         .route("/p/{id}/follow", post(pages::profile::follow))
         .route("/p/{id}/mute", post(pages::profile::mute))
         .route("/e/{id}/replies", get(pages::thread::replies_fragment))
+        .route("/e/{id}/reply", post(pages::thread::reply))
         .route("/e/{id}/comments", get(pages::kinds::comments_piece))
         .route("/e/{id}/comment", post(pages::kinds::comment))
         .route("/e/{id}/poll", get(pages::kinds::poll_piece))

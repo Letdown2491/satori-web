@@ -742,3 +742,35 @@ a.draft-snippet:hover { text-decoration: underline; }
     /* At the column's bottom right, however wide the window. */
     .to-top { position: sticky; bottom: 24px; margin: -44px 0 0 calc(max(0px, 50% - 440px) + 580px); }
 }
+
+/* --- Replies (design.md, Threads; Reply context): nested to depth 3, a
+   rail down from the parent's avatar, its top dashed when the parent
+   isn't the post directly above. --- */
+.reply { position: relative; }
+.reply.d1 { margin-left: 36px; }
+.reply.d2 { margin-left: 72px; }
+.reply.d3 { margin-left: 108px; }
+.reply:not(.d0)::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 2px solid var(--hairline); }
+.reply.dashed::before { top: 18px; }
+.reply.dashed::after { content: ""; position: absolute; left: 0; top: 0; height: 18px; border-left: 2px dashed var(--hairline); }
+@media (max-width: 599px) {
+    .reply.d1 { margin-left: 20px; }
+    .reply.d2 { margin-left: 40px; }
+    .reply.d3 { margin-left: 60px; }
+}
+.more-replies > summary, .outside > summary { list-style: none; cursor: pointer; padding: 10px 16px; color: var(--muted);
+    border-bottom: 1px solid var(--hairline); font-size: calc(var(--body) * 0.88); }
+.more-replies > summary { margin-left: 108px; }
+@media (max-width: 599px) { .more-replies > summary { margin-left: 60px; } }
+.more-replies > summary::-webkit-details-marker, .outside > summary::-webkit-details-marker { display: none; }
+.more-replies > summary:hover, .outside > summary:hover { color: var(--ink); }
+.more-replies[open] > summary { display: none; }
+.outside[open] > summary { color: var(--ink); }
+
+/* The reply box, pinned to the bottom of the thread (above the tabs on
+   phones). */
+.reply-box { position: sticky; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 8; display: flex; align-items: flex-end; gap: 8px;
+    padding: 10px 16px; background: var(--washi); border-top: 1px solid var(--hairline); }
+@media (min-width: 900px) { .reply-box { bottom: 0; } }
+.reply-box textarea { flex: 1; min-height: 40px; max-height: 40vh; resize: none; field-sizing: content; }
+.reply-box button { flex: none; }

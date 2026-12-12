@@ -619,6 +619,8 @@ pub enum At {
     Compose,
     Toast,
     Comment,
+    /// A thread's reply box.
+    Reply,
 }
 
 impl At {
@@ -644,6 +646,11 @@ impl At {
                 "Commented.",
                 "Commenting. It goes out in a few seconds.",
             ),
+            At::Reply => (
+                "Replying in ",
+                "Replied.",
+                "Replying. It goes out in a few seconds.",
+            ),
         }
     }
 }
@@ -663,6 +670,7 @@ pub fn status_at(s: &Status, at: At) -> Markup {
         At::Compose => ("compose-status", "#compose-status", ""),
         At::Toast => ("toast", "#toast", "?in=toast"),
         At::Comment => ("toast", "#toast", "?in=comment"),
+        At::Reply => ("toast", "#toast", "?in=reply"),
     };
     let (sending, sent, _) = at.words();
     // A toast's last word clears itself after a moment.

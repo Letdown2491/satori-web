@@ -17,6 +17,8 @@ Satori for the web looks and works like Satori for desktop, following the design
 - **Home's source and type.** The feed's title is its source, Follows, a hashtag or a relay, with a menu of the ones picked before and fields for a new one. Tabs under it pick the type: All, Notes, Articles, Photos, Videos or Polls. Relays can't be filtered by type yet, so the tabs are greyed out there.
 - **The new posts pill.** New posts no longer need a reload: "↑ 3 new posts" appears at the top of Home, and a click brings them in. Right-click it to hide it until Satori restarts or for good, and Settings, Feed brings it back.
 - **Back to top**, a round button at the bottom right once you're a few posts down. On phones, Home leaves it out, as Android does.
+- **Threads nest.** Replies nest to depth 3, each with a rail to its parent, dashed at the top when the parent isn't the post directly above. Deeper replies fold behind "2 more replies", which opens in place. Muted, spam and out-of-network replies sink below the rest, and replies from outside your network start collapsed.
+- **A reply box** pinned to the bottom of each thread answers the opened post, with the same undo window as any post. Threads show reply counts too.
 
 ### Changed
 
