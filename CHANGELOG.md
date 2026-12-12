@@ -36,6 +36,7 @@ Satori for the web looks and works like Satori for desktop, following the design
 
 ### Fixed
 
+- **Reposts that only name their post.** Some apps send a repost without the post inside it, just its id. Those showed "Satori can't show kind 6 yet" under a wrong "Replying to" line. Satori now fetches the post and shows it under "Bob reposted", reposts of other kinds (kind 16) included, and a post reposted several times shows once.
 - **Pictures on networks with broken IPv6.** Since 0.9.0's in-process transport, a connection tried only the first address a name gave, so pictures, uploads and GIFs could fail where IPv6 is broken. Every address is tried now, IPv4 and IPv6 in turn.
 - **A relay you allow at home stays a relay.** Allowing a relay on your own network also let pictures in other people's posts reach that machine. Only relay connections are exempt now; every picture and file fetch is screened.
 

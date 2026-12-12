@@ -449,6 +449,34 @@ async fn main() {
             }
             println!("sent {} video posts", events.len());
         }
+        [_, "repost", url] => {
+            // Bob reposts one of Alice's posts, with the post embedded in
+            // the content as NIP-18 asks.
+            let alice = person("satori-web test alice");
+            let bob = person("satori-web test bob");
+            let now = Timestamp::now().as_secs();
+            let post = sign(
+                &alice,
+                Kind::TextNote,
+                "Worth reposting: the 7:40 runs on time today.",
+                vec![],
+                now - 60,
+            );
+            let repost = sign(
+                &bob,
+                Kind::Repost,
+                &post.as_json(),
+                vec![Tag::event(post.id), Tag::public_key(alice.public_key())],
+                now,
+            );
+            let client = Client::default();
+            client.add_relay(*url).await.expect("relay");
+            client.connect().await;
+            for ev in [&post, &repost] {
+                client.send_event(ev).await.expect("send");
+            }
+            println!("repost {}", repost.id.to_hex());
+        }
         [_, "wallet", url] => wallet(url).await,
         [_, "people"] => {
             for who in ["alice", "bob"] {
@@ -457,7 +485,7 @@ async fn main() {
             }
         }
         _ => panic!(
-            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures wallet <ws-url> | fixtures people"
+            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures repost <ws-url> | fixtures wallet <ws-url> | fixtures people"
         ),
     }
 }

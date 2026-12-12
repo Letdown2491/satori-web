@@ -1,7 +1,7 @@
 //! A post as feeds and threads show it (design.md, Posts): avatar, name,
 //! time, then the words. The buttons under posts come with #8.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use maud::{Markup, html};
 use nostr::prelude::*;
@@ -76,12 +76,10 @@ pub fn card(
     mine: Option<&Mine>,
 ) -> Markup {
     // A repost shows the post it carries, once its signature checks out.
-    let (shown, reposter) = match ev.kind {
-        Kind::Repost => match Event::from_json(&ev.content) {
-            Ok(inner) if inner.verify().is_ok() => (inner, Some(ev.pubkey)),
-            _ => (ev.clone(), None),
-        },
-        _ => (ev.clone(), None),
+    let (shown, reposter) = match repost_inner(ev) {
+        Some(inner) => (inner, Some(ev.pubkey)),
+        None if is_repost(ev.kind) => return repost_missing(ev, profiles),
+        None => (ev.clone(), None),
     };
     let author = shown.pubkey;
     let link = format!("/e/{}", note_id(&shown.id));
@@ -266,9 +264,7 @@ pub fn people(notes: &[Event]) -> Vec<PublicKey> {
     for ev in notes {
         out.push(ev.pubkey);
         out.extend(ev.tags.public_keys().take(4));
-        if ev.kind == Kind::Repost
-            && let Ok(inner) = Event::from_json(&ev.content)
-        {
+        if let Some(inner) = repost_inner(ev) {
             out.push(inner.pubkey);
         }
     }
@@ -342,6 +338,7 @@ fn add(notes: &mut HashMap<EventId, Event>, g: &mut Gathered, es: Vec<Event>, ps
 
 /// Fetch the profiles a page names that it doesn't have yet.
 pub async fn fill_profiles(core: &std::sync::Arc<satori_core::manager::Core>, g: &mut Gathered) {
+    fill_reposts(core, g).await;
     let mut all = g.notes.clone();
     all.extend(g.ancestors.iter().cloned());
     let missing: Vec<PublicKey> = people(&all)
@@ -356,6 +353,118 @@ pub async fn fill_profiles(core: &std::sync::Arc<satori_core::manager::Core>, g:
     while let Ok(Some(ev)) = tokio::time::timeout_at(stop, rx.recv()).await {
         if let FeedEvent::Profiles(ps) = ev {
             g.profiles.extend(ps.into_iter().map(|p| (p.pubkey, p)));
+        }
+    }
+}
+
+/// A repost (kind 6) or a repost of another kind (kind 16, NIP-18).
+pub fn is_repost(kind: Kind) -> bool {
+    matches!(kind, Kind::Repost | Kind::GenericRepost)
+}
+
+/// The post a repost carries in its content, when its signature checks
+/// out: otherwise anyone could "repost" a post its named author never
+/// wrote.
+pub fn repost_inner(ev: &Event) -> Option<Event> {
+    if !is_repost(ev.kind) {
+        return None;
+    }
+    Event::from_json(&ev.content)
+        .ok()
+        .filter(|inner| inner.verify().is_ok())
+}
+
+/// How long a page waits for the posts its reposts name.
+const REPOSTED_WAIT: Duration = Duration::from_millis(1500);
+
+/// NIP-18 lets a repost leave its post out and only name it in an `e`
+/// tag. Fetch those posts, from the store or the relays, and put each in
+/// its repost's content, where a repost may carry it, so the card shows
+/// it like any other. Its own signature is still checked when it shows.
+/// A repost whose post can't be found leaves the list, as desktop's does:
+/// "Bob reposted" over nothing says nothing.
+async fn fill_reposts(core: &std::sync::Arc<satori_core::manager::Core>, g: &mut Gathered) {
+    let named: Vec<(usize, EventId)> = g
+        .notes
+        .iter()
+        .enumerate()
+        .filter(|(_, ev)| is_repost(ev.kind) && repost_inner(ev).is_none())
+        .filter_map(|(i, ev)| Some((i, ev.tags.event_ids().next()?)))
+        .collect();
+    if !g
+        .notes
+        .iter()
+        .any(|ev| is_repost(ev.kind) && repost_inner(ev).is_none())
+    {
+        one_card_per_post(&mut g.notes);
+        return;
+    }
+    // Every request starts at once; then each is read against one deadline.
+    let asks: Vec<_> = named
+        .iter()
+        .map(|(i, id)| (*i, *id, core.note_by_id(*id)))
+        .collect();
+    let stop = Instant::now() + REPOSTED_WAIT;
+    for (i, id, mut rx) in asks {
+        let found = tokio::time::timeout_at(stop, rx.recv())
+            .await
+            .ok()
+            .flatten()
+            .flatten()
+            .filter(|post| post.id == id && post.verify().is_ok());
+        if let Some(post) = found {
+            g.notes[i].content = post.as_json();
+        }
+    }
+    g.notes
+        .retain(|ev| !is_repost(ev.kind) || repost_inner(ev).is_some());
+    one_card_per_post(&mut g.notes);
+}
+
+/// One card per post: when a page holds a post and reposts of it, or
+/// several reposts of one post, the post itself stays, else its newest
+/// repost.
+fn one_card_per_post(notes: &mut Vec<Event>) {
+    let originals: HashSet<EventId> = notes
+        .iter()
+        .filter(|ev| !is_repost(ev.kind))
+        .map(|ev| ev.id)
+        .collect();
+    let mut newest: HashMap<EventId, (Timestamp, EventId)> = HashMap::new();
+    for ev in notes.iter() {
+        if let Some(inner) = repost_inner(ev) {
+            let best = newest.entry(inner.id).or_insert((ev.created_at, ev.id));
+            if ev.created_at > best.0 {
+                *best = (ev.created_at, ev.id);
+            }
+        }
+    }
+    notes.retain(|ev| match repost_inner(ev) {
+        Some(inner) => {
+            !originals.contains(&inner.id) && newest.get(&inner.id).map(|b| b.1) == Some(ev.id)
+        }
+        None => true,
+    });
+}
+
+/// A repost whose post isn't at hand, on a page that didn't fetch it: a
+/// quiet line, never "can't show kind 6".
+fn repost_missing(ev: &Event, profiles: &HashMap<PublicKey, Profile>) -> Markup {
+    let link = ev
+        .tags
+        .event_ids()
+        .next()
+        .map(|id| format!("/e/{}", note_id(&id)));
+    html! {
+        article class="post repost-missing" id=(actions::post_dom_id(&ev.id)) {
+            p class="context" {
+                a href={ "/p/" (render::npub(&ev.pubkey)) } { (render::name(&ev.pubkey, profiles)) }
+                " reposted "
+                @match link {
+                    Some(l) => { a href=(l) { "a post" } " Satori couldn't find." }
+                    None => "a post Satori couldn't find.",
+                }
+            }
         }
     }
 }
@@ -375,12 +484,7 @@ const COUNTS_WAIT: Duration = Duration::from_secs(8);
 
 /// The id a card shows: a repost's post, or the post itself.
 fn shown_id(ev: &Event) -> EventId {
-    if ev.kind == Kind::Repost
-        && let Ok(inner) = Event::from_json(&ev.content)
-    {
-        return inner.id;
-    }
-    ev.id
+    repost_inner(ev).map_or(ev.id, |inner| inner.id)
 }
 
 /// Asks for the page's reply counts once it has loaded, so the page
@@ -452,6 +556,68 @@ mod tests {
             text,
         ))
         .unwrap()
+    }
+
+    /// A repost carries its post when the post's signature checks out,
+    /// in kind 6 or 16, and only then.
+    #[test]
+    fn a_repost_carries_a_signed_post() {
+        let keys = Keys::generate();
+        let post = note(&keys, 10, "the post");
+        let repost = |kind: Kind, content: String| {
+            keys.sign_event(UnsignedEvent::new(
+                keys.public_key(),
+                Timestamp::from(20),
+                kind,
+                vec![],
+                content,
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            repost_inner(&repost(Kind::Repost, post.as_json())).map(|p| p.id),
+            Some(post.id)
+        );
+        assert_eq!(
+            repost_inner(&repost(Kind::GenericRepost, post.as_json())).map(|p| p.id),
+            Some(post.id)
+        );
+        assert!(repost_inner(&repost(Kind::Repost, String::new())).is_none());
+        let forged = post.as_json().replace("the post", "not what they wrote");
+        assert!(repost_inner(&repost(Kind::Repost, forged)).is_none());
+        assert!(repost_inner(&post).is_none());
+    }
+
+    /// A post and its reposts make one card: the post, else the newest
+    /// repost.
+    #[test]
+    fn one_card_per_post_keeps_the_post_or_its_newest_repost() {
+        let alice = Keys::generate();
+        let bob = Keys::generate();
+        let post = note(&alice, 10, "the post");
+        let repost = |at: u64| {
+            bob.sign_event(UnsignedEvent::new(
+                bob.public_key(),
+                Timestamp::from(at),
+                Kind::Repost,
+                vec![],
+                post.as_json(),
+            ))
+            .unwrap()
+        };
+        let (older, newer) = (repost(20), repost(30));
+        let mut reposts_only = vec![older.clone(), newer.clone()];
+        one_card_per_post(&mut reposts_only);
+        assert_eq!(
+            reposts_only.iter().map(|e| e.id).collect::<Vec<_>>(),
+            vec![newer.id]
+        );
+        let mut with_post = vec![newer, post.clone(), older];
+        one_card_per_post(&mut with_post);
+        assert_eq!(
+            with_post.iter().map(|e| e.id).collect::<Vec<_>>(),
+            vec![post.id]
+        );
     }
 
     /// The next page starts at the last page's oldest second, which it

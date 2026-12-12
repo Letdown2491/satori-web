@@ -65,7 +65,7 @@ pub fn body(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) ->
 /// Whether a post's answers are comments (NIP-22) rather than replies:
 /// everything but a note and a repost.
 pub fn takes_comments(ev: &Event) -> bool {
-    !matches!(ev.kind, Kind::TextNote | Kind::Repost)
+    !matches!(ev.kind, Kind::TextNote) && !crate::pages::post::is_repost(ev.kind)
 }
 
 /// The link to a post's own page.
