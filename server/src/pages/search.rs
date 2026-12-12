@@ -28,8 +28,6 @@ use crate::state::Shared;
 
 /// How long a search waits for the relays.
 const DEADLINE: Duration = Duration::from_secs(8);
-/// People shown before "Show more".
-const PEOPLE_SHOWN: usize = 5;
 /// The shortest query searched as you type.
 const LIVE_MIN: usize = 2;
 
@@ -39,6 +37,26 @@ const FILTERS: &str = "Filters: #tag · by:name · p:name · has:image · site:e
 pub struct SearchQuery {
     #[serde(default)]
     q: String,
+    /// Posts (the default) or people, desktop's two tabs.
+    #[serde(default)]
+    tab: Tab,
+}
+
+#[derive(Deserialize, Default, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Tab {
+    #[default]
+    Posts,
+    People,
+}
+
+impl Tab {
+    fn key(self) -> &'static str {
+        match self {
+            Tab::Posts => "posts",
+            Tab::People => "people",
+        }
+    }
 }
 
 /// GET /search: the page, or with a query, its results.
@@ -50,16 +68,17 @@ pub async fn page(State(app): State<Shared>, Query(sq): Query<SearchQuery>) -> R
     let results = if q.is_empty() {
         None
     } else {
-        Some(results(&app, &q).await)
+        Some(results(&app, &q, sq.tab).await)
     };
     let body = html! {
-        form class="search-form" method="get" action="/search" role="search" {
+        form id="search-form" class="search-form" method="get" action="/search" role="search" {
             label for="search-q" class="visually-hidden" { "Search people and posts" }
             input id="search-q" type="search" name="q" value=(q) autocomplete="off" autofocus[q.is_empty()]
                 placeholder="Search people and posts"
-                h-get="/search/results" h-trigger="input debounce:500ms" h-include="#search-q"
+                h-get="/search/results" h-trigger="input debounce:500ms" h-include="#search-form"
                 h-target="#search-results" h-swap="inner" h-push-url="false" h-sync="abort"
                 h-indicator="#search-results";
+            input type="hidden" name="tab" value=(sq.tab.key());
             button type="submit" { "Search" }
         }
         div id="search-results" class="search-results" aria-live="polite" {
@@ -95,7 +114,7 @@ pub async fn live(
     if q.chars().count() < LIVE_MIN {
         return shell::fragment(seek());
     }
-    shell::fragment(results(&app, &q).await)
+    shell::fragment(results(&app, &q, sq.tab).await)
 }
 
 /// What shows before a search: the filters.
@@ -121,7 +140,21 @@ fn address(q: &str) -> Option<String> {
     None
 }
 
-async fn results(app: &App, q: &str) -> Markup {
+/// Posts and People, desktop's tabs: links, so they work without
+/// JavaScript, carrying the query.
+fn tabs(q: &str, tab: Tab) -> Markup {
+    html! {
+        nav class="feed-types search-tabs" aria-label="Search for" {
+            @for t in [Tab::Posts, Tab::People] {
+                a href={ "/search?q=" (urlencode(q)) "&tab=" (t.key()) } aria-current=[(t == tab).then_some("page")] {
+                    @match t { Tab::Posts => "Posts", Tab::People => "People" }
+                }
+            }
+        }
+    }
+}
+
+async fn results(app: &App, q: &str, tab: Tab) -> Markup {
     let mut rx = app.core.find(q.to_string());
     let answer = tokio::time::timeout(DEADLINE, async {
         while let Some(ev) = rx.recv().await {
@@ -148,36 +181,33 @@ async fn results(app: &App, q: &str) -> Markup {
     for p in &people {
         known.entry(p.pubkey).or_insert_with(|| p.clone());
     }
-    if people.is_empty() && notes.is_empty() {
-        return html! {
-            div class="search-empty" {
-                p class="state" { "Nothing found for “" (q) "”." }
-                p class="settings-hint" { (FILTERS) }
-            }
-        };
-    }
     let mine = Mine::now(app);
-    let (shown, more) = people.split_at(people.len().min(PEOPLE_SHOWN));
     html! {
-        @if !people.is_empty() {
-            section class="search-section" aria-labelledby="found-people" {
-                h2 id="found-people" class="settings-group" { "People" }
-                ul class="people" { @for p in shown { (person(p)) } }
-                @if !more.is_empty() {
-                    details class="more-people" {
-                        summary { "Show " (more.len()) " more" }
-                        ul class="people" { @for p in more { (person(p)) } }
-                    }
+        (tabs(q, tab))
+        @match tab {
+            Tab::People => {
+                @if people.is_empty() {
+                    div class="search-empty" { p class="state" { "No one found for “" (q) "”." } }
+                } @else {
+                    p class="search-note" { "From the profiles your relays have sent." }
+                    ul class="people compact" { @for p in &people { (person(p)) } }
                 }
             }
-        }
-        section class="search-section" aria-labelledby="found-posts" {
-            h2 id="found-posts" class="settings-group" { "Posts" }
-            @if notes.is_empty() {
-                p class="state" { "No posts found." }
-            } @else {
-                div class="feed" {
-                    @for ev in &notes { (post::card(ev, &known, Place::Feed, Some(&mine))) }
+            Tab::Posts => {
+                @if notes.is_empty() {
+                    div class="search-empty" {
+                        p class="state" { "No posts found for “" (q) "”." }
+                        @if !people.is_empty() {
+                            p class="settings-hint" {
+                                a href={ "/search?q=" (urlencode(q)) "&tab=people" } { @if people.len() == 1 { "1 person found" } @else { (people.len()) " people found" } }
+                            }
+                        }
+                        p class="settings-hint" { (FILTERS) }
+                    }
+                } @else {
+                    div class="feed" {
+                        @for ev in &notes { (post::card(ev, &known, Place::Feed, Some(&mine))) }
+                    }
                 }
             }
         }
@@ -194,7 +224,8 @@ fn problem(q: &str, detail: &str) -> Markup {
     }
 }
 
-/// One person found: picture, name, address and a line about them.
+/// One person found, on one line as desktop's are: a small picture,
+/// the name and the NIP-05 address.
 pub fn person(p: &Profile) -> Markup {
     let link = format!("/p/{}", render::npub(&p.pubkey));
     let name = if p.name.is_empty() {
@@ -205,12 +236,9 @@ pub fn person(p: &Profile) -> Markup {
     html! {
         li {
             a class="person" href=(link) {
-                (render::avatar(Some(&p.pubkey), Some(p), "sm"))
-                span class="person-text" {
-                    span class="person-name" { (name) }
-                    @if !p.nip05.is_empty() { span class="person-address" { (p.nip05.trim_start_matches("_@")) } }
-                    @if !p.about.is_empty() { span class="person-about" { (p.about) } }
-                }
+                (render::avatar(Some(&p.pubkey), Some(p), "inline"))
+                span class="person-name" { (name) }
+                @if !p.nip05.is_empty() { span class="person-address" { (p.nip05.trim_start_matches("_@")) } }
             }
         }
     }
