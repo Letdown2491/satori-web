@@ -126,20 +126,16 @@ pub fn card(
         // Posts: Header); Shift+right-click keeps the browser's.
         article class={ "post" @if opened { " opened" } } id=(actions::post_dom_id(&shown.id))
             h-contextmenu=[mine.map(|_| post_menu::context_id(&shown))] {
-            a href=(profile_link) aria-hidden="true" tabindex="-1" {
-                (render::avatar(Some(&author), profiles.get(&author), ""))
-            }
             div class="body" {
                 @if let Some(r) = reposter {
-                    p class="context" { a href={ "/p/" (render::npub(&r)) } { (render::name(&r, profiles)) } " reposted" }
+                    p class="context reposted" { a href={ "/p/" (render::npub(&r)) } { (render::name(&r, profiles)) } " reposted" }
                 }
-                @if place == Place::Feed {
-                    (replying_to(&shown, profiles))
-                }
-                @if matches!(place, Place::Feed | Place::Opened) {
-                    (crate::cards::comment_context(&shown))
-                }
+                // Desktop's header: a small avatar inline with the name,
+                // the time on the right. The text starts at the post's edge.
                 header {
+                    a class="who" href=(profile_link) aria-hidden="true" tabindex="-1" {
+                        (render::avatar(Some(&author), profiles.get(&author), "inline"))
+                    }
                     a class="name" href=(profile_link) { (render::name(&author, profiles)) }
                     @if verified {
                         span class="verified" role="img" aria-label="Verified" title="Verified" {
@@ -152,6 +148,13 @@ pub fn card(
                         a class="time" href=(link) title=(render::full_time(shown.created_at)) { (render::age(shown.created_at)) }
                     }
                     @if mine.is_some() { (post_menu::trigger(&shown, place)) }
+                }
+                // Under the name, lined up with it (design.md, Reply context).
+                @if place == Place::Feed {
+                    (replying_to(&shown, profiles))
+                }
+                @if matches!(place, Place::Feed | Place::Opened) {
+                    (crate::cards::comment_context(&shown))
                 }
                 @if let Some(reason) = &held {
                     // Held by a mute or a spam signal: the reason, and the
@@ -341,10 +344,19 @@ pub async fn fill_profiles(core: &std::sync::Arc<satori_core::manager::Core>, g:
     fill_reposts(core, g).await;
     let mut all = g.notes.clone();
     all.extend(g.ancestors.iter().cloned());
-    let missing: Vec<PublicKey> = people(&all)
-        .into_iter()
-        .filter(|pk| !g.profiles.contains_key(pk))
-        .collect();
+    // The profiles the core already holds first; the relays for the rest.
+    let mut missing: Vec<PublicKey> = Vec::new();
+    for pk in people(&all) {
+        if g.profiles.contains_key(&pk) {
+            continue;
+        }
+        match core.profile_of(&pk) {
+            Some(p) => {
+                g.profiles.insert(pk, p);
+            }
+            None => missing.push(pk),
+        }
+    }
     if missing.is_empty() {
         return;
     }

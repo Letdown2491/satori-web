@@ -27,6 +27,7 @@ Satori for the web looks and works like Satori for desktop, following the design
 ### Changed
 
 - **Desktop's icon strip.** On wide screens the labelled sidebar is now desktop's narrow strip of icons, right beside the page and centred with it: your avatar, then Home, Search, Notifications, Messages and a vermilion pencil for New post, with a vermilion bar beside the current screen. The page has no side lines, and your menu opens beside the strip, with Sign out in vermilion.
+- **Posts take desktop's layout.** No lines between posts, only space. A small avatar sits inline with the name, the time goes to the right, and the text runs from the post's left edge. "Replying to" moves under the name, quoted posts nest with a rail on the left instead of sitting in a bordered card, and "Show more" is a quiet line under the fade.
 - **"‹ Back · Title".** Every page below Home starts with a Back link and its name. Back returns to the page you came from, with its place kept, and on a page opened from a link it goes to Home. On phones, the tabs' own screens keep your avatar.
 - Messages that pass on the core's own words now read as sentences.
 - helm.js is updated from 0.16.0 to 0.18.0, for copying to the clipboard, right-click menus that stay open on Linux and macOS, a start-up fix, and Back links.
@@ -38,6 +39,7 @@ Satori for the web looks and works like Satori for desktop, following the design
 
 ### Fixed
 
+- **Quoted posts named their author by key** when the author's profile was already known but no relay sent it again in time. Pages now use the profiles Satori holds before asking the relays.
 - **Reposts that only name their post.** Some apps send a repost without the post inside it, just its id. Those showed "Satori can't show kind 6 yet" under a wrong "Replying to" line. Satori now fetches the post and shows it under "Bob reposted", reposts of other kinds (kind 16) included, and a post reposted several times shows once.
 - **Pictures on networks with broken IPv6.** Since 0.9.0's in-process transport, a connection tried only the first address a name gave, so pictures, uploads and GIFs could fail where IPv6 is broken. Every address is tried now, IPv4 and IPv6 in turn.
 - **A relay you allow at home stays a relay.** Allowing a relay on your own network also let pictures in other people's posts reach that machine. Only relay connections are exempt now; every picture and file fetch is screened.

@@ -173,19 +173,25 @@ main { display: flow-root; }
 .avatar.lg.ph { font-size: 28px; font-family: "Source Serif 4", Georgia, serif; }
 .avatar.ph { display: grid; place-items: center; color: var(--muted); font-weight: 600; font-size: 14px; border: 1px solid var(--hairline); }
 
-/* --- Posts (design.md, Posts): 16 on each side, 12 above and below on
-   wide screens, a little less on narrow ones. --- */
-.post { display: flex; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--hairline); }
-@media (min-width: 900px) { .post { padding: 12px 16px; } }
-.post .body { min-width: 0; flex: 1; position: relative; }
-.post header { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: calc(var(--body) * 0.88); color: var(--muted); }
+/* --- Posts (design.md, Posts; desktop's cards): no lines between them,
+   only space. The header is a small avatar inline with the name, the
+   time on the right, and the text runs from the post's left edge. --- */
+.post { padding: 14px 16px; }
+@media (min-width: 900px) { .post { padding: 16px 16px; } }
+.post .body { min-width: 0; position: relative; }
+.post header { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: calc(var(--body) * 0.88); color: var(--muted); }
+.post header .who { flex: none; text-decoration: none; }
+.avatar.inline { width: 26px; height: 26px; font-size: 11px; }
+.post header .time { margin-left: auto; padding-left: 8px; white-space: nowrap; }
+/* "Replying to", under the name and lined up with it. */
+.post header ~ .context { margin: 2px 0 4px 34px; }
 .post header .name { font-weight: 600; font-size: calc(var(--body) * 0.94); color: var(--ink); text-decoration: none; }
 .post header .time { color: var(--muted); text-decoration: none; }
-.post .content { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.post .content { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .post .context { font-size: calc(var(--body) * 0.81); color: var(--muted); margin: 0 0 2px; }
 .post .context a { text-decoration: none; }
 .post.opened .content { font-size: calc(var(--body) * 1.19); line-height: 1.42; }
-.post .actions { display: flex; gap: 4px; margin-top: 6px; }
+.post .actions { display: flex; gap: 4px; margin: 6px 0 0 -8px; }
 .post .actions button, .post .actions a {
     display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 4px 8px;
     color: var(--muted); font-size: 13px; text-decoration: none; border-radius: 8px;
@@ -221,7 +227,7 @@ main { display: flow-root; }
 .menu-page { padding: 12px 16px; }
 .menu-page .menu { position: static; box-shadow: none; }
 /* A post's ⋮: at the end of its header, quiet until wanted. */
-.post header .post-more { margin: -4px -8px -4px auto; align-self: center; }
+.post header .post-more { margin: -4px -8px -4px 0; align-self: center; }
 .more-menu.post-more > summary { width: 28px; height: 28px; border: 0; }
 .more-menu.post-more > summary:hover { background: var(--panel); color: var(--ink); }
 .post-more > summary .icon { width: 18px; height: 18px; stroke-width: 2.6; }
@@ -285,7 +291,7 @@ body:has(.h-copied[data-copy="json"]) .copied-note [data-copy="json"] { display:
    without JavaScript. */
 .fold .content { max-height: calc(12 * 1.45em); overflow: hidden;
     mask-image: linear-gradient(to bottom, #000 70%, transparent); }
-.fold-more { display: inline-block; margin-top: 4px; color: var(--vermilion); cursor: pointer;
+.fold-more { display: inline-block; margin-top: 4px; color: var(--muted); cursor: pointer;
     font-size: calc(var(--body) * 0.88); font-weight: 500; }
 .fold-toggle:checked ~ .content { max-height: none; mask-image: none; }
 .fold-toggle:checked ~ .fold-more { display: none; }
@@ -663,8 +669,10 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 /* A quoted post, framed inside the one quoting it. */
 .quote { margin-top: 8px; max-width: 560px; }
 .quote > a { font-size: calc(var(--body) * 0.88); color: var(--muted); text-decoration: underline; }
-.quote .post { border: 1px solid var(--hairline); border-radius: 12px; padding: 10px 12px; }
-.quote .post .avatar { width: 24px; height: 24px; }
+/* Nested in the post, with a rail on the left (desktop's quote). */
+.quote .post { border-left: 2px solid var(--hairline); padding: 2px 0 2px 12px; }
+.quote .post .avatar { width: 20px; height: 20px; font-size: 10px; }
+.quote .post header ~ .context { margin-left: 28px; }
 .quote.missing { color: var(--muted); }
 
 /* Comments (NIP-22) under a post, then the box to add one. */
@@ -771,9 +779,9 @@ a.draft-snippet:hover { text-decoration: underline; }
    rail down from the parent's avatar, its top dashed when the parent
    isn't the post directly above. --- */
 .reply { position: relative; }
-.reply.d1 { margin-left: 36px; }
-.reply.d2 { margin-left: 72px; }
-.reply.d3 { margin-left: 108px; }
+.reply.d1 { margin-left: 28px; }
+.reply.d2 { margin-left: 56px; }
+.reply.d3 { margin-left: 84px; }
 .reply:not(.d0)::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 2px solid var(--hairline); }
 .reply.dashed::before { top: 18px; }
 .reply.dashed::after { content: ""; position: absolute; left: 0; top: 0; height: 18px; border-left: 2px dashed var(--hairline); }
