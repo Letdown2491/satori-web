@@ -4,7 +4,7 @@ name: Server
 # request it builds against the core commit Cargo.toml pins. Every day it
 # also builds against satori-desktop's main, so a core change that breaks
 # the web app shows up within a day instead of at the next pin bump
-# (PLAN.md, "Where the code lives").
+# (CONTRIBUTING.md, "Setup").
 
 on:
   push:
