@@ -19,6 +19,9 @@ Satori for the web looks and works like Satori for desktop, following the design
 - **Back to top**, a round button at the bottom right once you're a few posts down. On phones, Home leaves it out, as Android does.
 - **Threads nest.** Replies nest to depth 3, each with a rail to its parent, dashed at the top when the parent isn't the post directly above. Deeper replies fold behind "2 more replies", which opens in place. Muted, spam and out-of-network replies sink below the rest, and replies from outside your network start collapsed.
 - **A reply box** pinned to the bottom of each thread answers the opened post, with the same undo window as any post. Threads show reply counts too.
+- **Tall pictures** are limited to a portrait shape in feeds, with a note saying how much is hidden, and show in full in the opened post, where pictures are never cropped to squares.
+- **An ALT badge** on pictures that have a description opens it in place.
+- **Videos keep their size** while they load: the shape their post gives, or 16:9. A tall video narrows instead of growing past the column.
 
 ### Changed
 

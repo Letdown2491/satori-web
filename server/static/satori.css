@@ -774,3 +774,41 @@ a.draft-snippet:hover { text-decoration: underline; }
 @media (min-width: 900px) { .reply-box { bottom: 0; } }
 .reply-box textarea { flex: 1; min-height: 40px; max-height: 40vh; resize: none; field-sizing: content; }
 .reply-box button { flex: none; }
+
+/* --- Media (design.md, Media): rounded 12, tall pictures limited in
+   feeds with a note saying how much is hidden, whole in the opened post;
+   an ALT badge opens the description. --- */
+.media-link { display: block; height: 100%; }
+.media.one .tall { aspect-ratio: 4 / 5; max-height: none; }
+.media.one .tall img { height: 100%; max-height: none; object-fit: cover; object-position: top; }
+.tall-note { position: absolute; left: 0; right: 0; bottom: 0; padding: 24px 12px 8px; color: #fff;
+    font-size: calc(var(--body) * 0.82); background: linear-gradient(transparent, rgb(0 0 0 / 0.6)); }
+#opened .media.one .tall { aspect-ratio: auto; }
+#opened .media.one .tall img, #opened .media.one img { height: auto; max-height: none; object-fit: contain; }
+#opened .tall-note { display: none; }
+/* The opened post never crops pictures to squares. */
+#opened .media.two .media-item, #opened .media.many .media-item { aspect-ratio: auto; align-self: start; }
+#opened .media.two img, #opened .media.many img { height: auto; object-fit: contain; }
+.alt-badge { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); z-index: 1; }
+.media-item.tall .alt-badge { bottom: auto; top: 8px; }
+.alt-badge > summary { list-style: none; cursor: pointer; display: inline-block; padding: 2px 6px; border-radius: 4px;
+    font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: #fff; background: rgb(0 0 0 / 0.6); }
+.alt-badge > summary::-webkit-details-marker { display: none; }
+.alt-badge > summary:focus-visible { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+.alt-badge p { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; max-height: 40vh; overflow: auto;
+    color: #fff; background: rgb(0 0 0 / 0.78); font-size: calc(var(--body) * 0.88); line-height: 1.4; }
+/* A video's box holds while it loads and plays (design.md, Media): the
+   shape its post gives (media.rs, shape), 16:9 when it doesn't. A tall
+   one narrows rather than growing past 520px. */
+.media.one video { object-fit: contain; width: 100%; height: auto; max-height: none; }
+.media.one video.r21x9 { aspect-ratio: 21 / 9; }
+.media.one video.r16x9 { aspect-ratio: 16 / 9; }
+.media.one video.r4x3 { aspect-ratio: 4 / 3; }
+.media.one video.r1x1 { aspect-ratio: 1; }
+.media.one video.r3x4 { aspect-ratio: 3 / 4; }
+.media.one video.r9x16 { aspect-ratio: 9 / 16; }
+/* The frame narrows with a tall video, against the text's left edge. */
+.media.one:has(> video.r4x3) { width: min(100%, 693px); }
+.media.one:has(> video.r1x1) { width: min(100%, 520px); }
+.media.one:has(> video.r3x4) { width: min(100%, 390px); }
+.media.one:has(> video.r9x16) { width: min(100%, 293px); }

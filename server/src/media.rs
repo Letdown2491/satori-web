@@ -36,16 +36,13 @@ pub enum Asset {
     Video {
         url: String,
         poster: Option<String>,
+        /// Its size from the post, so the box doesn't change as it loads.
+        dim: Option<(u32, u32)>,
     },
     /// A voice note or a podcast episode.
-    Audio {
-        url: String,
-    },
+    Audio { url: String },
     /// A YouTube video: its thumbnail, and nothing from Google until Play.
-    YouTube {
-        url: String,
-        id: String,
-    },
+    YouTube { url: String, id: String },
 }
 
 impl Asset {
@@ -148,6 +145,7 @@ pub fn assets(ev: &Event) -> Vec<Asset> {
             Asset::Video {
                 url: url.to_owned(),
                 poster: meta.and_then(|m| m.poster.clone()),
+                dim: meta.and_then(|m| m.dim),
             }
         } else if mime.starts_with("image/") || is_picture(url) || (blob && mime.is_empty()) {
             Asset::Picture {
@@ -181,6 +179,7 @@ pub fn tagged_assets(ev: &Event, audio: bool) -> Vec<Asset> {
             Asset::Video {
                 url: m.url.clone(),
                 poster: m.poster.clone(),
+                dim: m.dim,
             }
         } else {
             Asset::Picture {
@@ -207,6 +206,10 @@ pub fn file_asset(ev: &Event) -> Option<Asset> {
     };
     let url = tag("url").filter(|u| satori_core::media::is_safe_media_url(u))?;
     let mime = tag("m").unwrap_or_default();
+    let dim = tag("dim").and_then(|d| {
+        let (w, h) = d.split_once('x')?;
+        Some((w.parse().ok()?, h.parse().ok()?))
+    });
     Some(
         if mime.starts_with("audio/") || (mime.is_empty() && is_audio(&url)) {
             Asset::Audio { url }
@@ -214,12 +217,9 @@ pub fn file_asset(ev: &Event) -> Option<Asset> {
             Asset::Video {
                 url,
                 poster: tag("thumb").or_else(|| tag("image")),
+                dim,
             }
         } else if mime.starts_with("image/") || is_picture(&url) {
-            let dim = tag("dim").and_then(|d| {
-                let (w, h) = d.split_once('x')?;
-                Some((w.parse().ok()?, h.parse().ok()?))
-            });
             Asset::Picture {
                 url,
                 dim,
@@ -253,10 +253,24 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
             @for (i, a) in shown.iter().enumerate() {
                 @match a {
                     Asset::Picture { url, dim, alt } => {
-                        a class="media-item" href=(picture_url(url, author)) target="_blank" rel="noopener" {
-                            img src=(picture_url(url, author)) alt=(alt.as_deref().unwrap_or("")) loading="lazy" decoding="async"
-                                width=[dim.map(|(w, _)| w)] height=[dim.map(|(_, h)| h)];
-                            @if more > 0 && i == shown.len() - 1 { span class="media-more" { "+" (more) } }
+                        @let hidden = if shown.len() == 1 { tall_hidden(*dim) } else { None };
+                        div class={ "media-item" @if hidden.is_some() { " tall" } } {
+                            a class="media-link" href=(picture_url(url, author)) target="_blank" rel="noopener" {
+                                img src=(picture_url(url, author)) alt=(alt.as_deref().unwrap_or("")) loading="lazy" decoding="async"
+                                    width=[dim.map(|(w, _)| w)] height=[dim.map(|(_, h)| h)];
+                                @if let Some(pct) = hidden {
+                                    span class="tall-note" { "Tall image, " (pct) "% hidden. Open it to see it all." }
+                                }
+                                @if more > 0 && i == shown.len() - 1 { span class="media-more" { "+" (more) } }
+                            }
+                            // The description its author gave, behind a
+                            // quiet badge (design.md, Media).
+                            @if let Some(alt) = alt.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+                                details class="alt-badge" {
+                                    summary title="Image description" { "ALT" }
+                                    p { (alt) }
+                                }
+                            }
                         }
                     }
                     Asset::Audio { url } => {
@@ -265,9 +279,12 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
                         }
                     }
                     Asset::YouTube { url, id } => { (youtube(url, id)) }
-                    Asset::Video { url, poster } => {
-                        // Nothing loads until you press play.
-                        video class="media-item" controls preload="none" playsinline
+                    Asset::Video { url, poster, dim } => {
+                        // Nothing loads until you press play. Its size
+                        // holds from the first paint: the post's, or 16:9
+                        // until the browser knows better.
+                        video class={ "media-item " (shape(*dim)) } controls preload="none" playsinline
+                            width=[dim.map(|(w, _)| w)] height=[dim.map(|(_, h)| h)]
                             poster=[poster.as_deref().map(|p| picture_url(p, author))] src=(video_url(url)) {
                             a href=(url) target="_blank" rel="noopener noreferrer nofollow" { "Open the video" }
                         }
@@ -276,6 +293,45 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
             }
         }
     }
+}
+
+/// How tall a picture may be in a feed, as height over width (4:5, a
+/// portrait photo's shape). The opened post shows it all.
+const TALL: f64 = 1.25;
+
+/// The share of a picture a feed hides, in percent, when its size says
+/// it is taller than [`TALL`] allows (design.md, Media: "Feeds limit very
+/// tall images and say how much is hidden"). None when it fits, or when
+/// the post doesn't give its size.
+fn tall_hidden(dim: Option<(u32, u32)>) -> Option<u32> {
+    let (w, h) = dim.filter(|(w, h)| *w > 0 && *h > 0)?;
+    let ratio = f64::from(h) / f64::from(w);
+    let hidden = (1.0 - TALL / ratio) * 100.0;
+    // Under a tenth hidden isn't worth a note, or a crop.
+    (hidden >= 10.0).then(|| hidden.round() as u32)
+}
+
+/// The shape class a video's box takes before it loads: the nearest of
+/// a few common ones to the size its post gives, 16:9 without one. A
+/// class, not a style, because the page's CSP refuses inline styles;
+/// the video itself fits inside with `contain`.
+fn shape(dim: Option<(u32, u32)>) -> &'static str {
+    const SHAPES: [(&str, f64); 6] = [
+        ("r9x16", 16.0 / 9.0),
+        ("r3x4", 4.0 / 3.0),
+        ("r1x1", 1.0),
+        ("r4x3", 3.0 / 4.0),
+        ("r16x9", 9.0 / 16.0),
+        ("r21x9", 9.0 / 21.0),
+    ];
+    let Some((w, h)) = dim.filter(|(w, h)| *w > 0 && *h > 0) else {
+        return "r16x9";
+    };
+    let ratio = f64::from(h) / f64::from(w);
+    SHAPES
+        .iter()
+        .min_by(|a, b| (a.1 - ratio).abs().total_cmp(&(b.1 - ratio).abs()))
+        .map_or("r16x9", |s| s.0)
 }
 
 /// YouTube's facade: the thumbnail comes through this server, and the
@@ -433,6 +489,25 @@ fn loopback() -> &'static reqwest::Client {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn videos_take_the_nearest_shape() {
+        assert_eq!(super::shape(Some((1080, 1920))), "r9x16");
+        assert_eq!(super::shape(Some((1920, 1080))), "r16x9");
+        assert_eq!(super::shape(Some((1000, 1000))), "r1x1");
+        assert_eq!(super::shape(Some((640, 480))), "r4x3");
+        assert_eq!(super::shape(None), "r16x9");
+    }
+
+    #[test]
+    fn tall_pictures_say_how_much_is_hidden() {
+        assert_eq!(super::tall_hidden(Some((1000, 1000))), None);
+        assert_eq!(super::tall_hidden(Some((1000, 1300))), None);
+        assert_eq!(super::tall_hidden(Some((1000, 2500))), Some(50));
+        assert_eq!(super::tall_hidden(Some((1000, 5000))), Some(75));
+        assert_eq!(super::tall_hidden(None), None);
+        assert_eq!(super::tall_hidden(Some((0, 10))), None);
+    }
+
     use super::*;
 
     #[test]

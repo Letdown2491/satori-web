@@ -357,6 +357,98 @@ async fn main() {
             }
             println!("sent {} notifications", events.len());
         }
+        [_, "media", url] => {
+            // Pictures for the media pass (#23): a tall one with its size
+            // and a description, a pair, and one that fits. The files
+            // don't exist; a browser test answers for them.
+            let alice = person("satori-web test alice");
+            let now = Timestamp::now().as_secs();
+            let imeta = |file: &str, dim: &str, alt: &str| {
+                let mut t = vec![
+                    "imeta".to_string(),
+                    format!("url https://example.com/{file}"),
+                    "m image/png".to_string(),
+                    format!("dim {dim}"),
+                ];
+                if !alt.is_empty() {
+                    t.push(format!("alt {alt}"));
+                }
+                Tag::parse(t).unwrap()
+            };
+            let events = [
+                sign(
+                    &alice,
+                    Kind::TextNote,
+                    "The whole timetable board at the station. https://example.com/tall.png",
+                    vec![imeta(
+                        "tall.png",
+                        "1000x2500",
+                        "A departures board listing twenty trains, the 7:40 marked late.",
+                    )],
+                    now - 20,
+                ),
+                sign(
+                    &alice,
+                    Kind::TextNote,
+                    "Two teapots. https://example.com/wide.png https://example.com/square.png",
+                    vec![
+                        imeta("wide.png", "1600x900", "A white teapot on a wooden table."),
+                        imeta("square.png", "1000x1000", ""),
+                    ],
+                    now - 10,
+                ),
+                sign(
+                    &alice,
+                    Kind::TextNote,
+                    "Morning light. https://example.com/fits.png",
+                    vec![imeta("fits.png", "1200x1000", "")],
+                    now,
+                ),
+            ];
+            let client = Client::default();
+            client.add_relay(*url).await.expect("relay");
+            client.connect().await;
+            for ev in &events {
+                client.send_event(ev).await.expect("send");
+            }
+            println!("sent {} picture posts", events.len());
+        }
+        [_, "videos", url] => {
+            // Videos for the media pass (#23): one gives its size, one
+            // doesn't. Neither file exists; the box is what's tested.
+            let alice = person("satori-web test alice");
+            let now = Timestamp::now().as_secs();
+            let sized = Tag::parse([
+                "imeta",
+                "url https://example.com/portrait.mp4",
+                "m video/mp4",
+                "dim 1080x1920",
+            ])
+            .unwrap();
+            let events = [
+                sign(
+                    &alice,
+                    Kind::TextNote,
+                    "Platform four, filmed upright. https://example.com/portrait.mp4",
+                    vec![sized],
+                    now - 10,
+                ),
+                sign(
+                    &alice,
+                    Kind::TextNote,
+                    "The kettle, no size given. https://example.com/kettle.mp4",
+                    vec![],
+                    now,
+                ),
+            ];
+            let client = Client::default();
+            client.add_relay(*url).await.expect("relay");
+            client.connect().await;
+            for ev in &events {
+                client.send_event(ev).await.expect("send");
+            }
+            println!("sent {} video posts", events.len());
+        }
         [_, "wallet", url] => wallet(url).await,
         [_, "people"] => {
             for who in ["alice", "bob"] {
@@ -365,7 +457,7 @@ async fn main() {
             }
         }
         _ => panic!(
-            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures wallet <ws-url> | fixtures people"
+            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures wallet <ws-url> | fixtures people"
         ),
     }
 }
