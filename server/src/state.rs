@@ -34,8 +34,13 @@ pub struct App {
     pub notif_seen_before: AtomicU64,
     /// The videos playing, each through the core's range proxy.
     pub videos: crate::media::Videos,
-    /// Files attached to posts being written, by the compose form's draft.
+    /// Files attached to posts being written, by the compose form's key.
     pub attachments: Mutex<HashMap<String, Vec<crate::pages::compose::Attachment>>>,
+    /// What a post in its undo window was, by its hold token: Undo puts
+    /// it back in Drafts.
+    pub held_drafts: Mutex<HashMap<u64, satori_core::nip::nip37::Form>>,
+    /// The Drafts page's sync and decrypt is still running.
+    pub drafts_syncing: Arc<AtomicBool>,
 }
 
 pub struct Held {

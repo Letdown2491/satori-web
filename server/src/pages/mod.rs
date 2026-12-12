@@ -2,8 +2,10 @@
 
 pub mod actions;
 pub mod compose;
+pub mod drafts;
 pub mod home;
 pub mod kinds;
+pub mod library;
 pub mod login;
 pub mod messages;
 pub mod notifications;

@@ -32,11 +32,41 @@ pub struct ComposeQuery {
     /// The post to reply to or quote: `note`, `nevent` or hex.
     reply: Option<String>,
     quote: Option<String>,
+    /// A draft to carry on with (#16), by its handle.
+    draft: Option<u64>,
+}
+
+/// What a composer starts with: empty, or a draft's words and files.
+#[derive(Default)]
+pub struct Start {
+    text: String,
+    saved: Option<u64>,
+    attached: Vec<Attachment>,
 }
 
 pub async fn page(State(app): State<Shared>, Query(q): Query<ComposeQuery>) -> Response {
-    let reply = find(&app, q.reply.as_deref()).await;
-    let quote = find(&app, q.quote.as_deref()).await;
+    let (reply, quote, start) = match q.draft {
+        Some(handle) => match crate::pages::drafts::open(&app, handle).await {
+            Ok(o) => (
+                o.reply,
+                o.quote,
+                Start {
+                    text: o.text,
+                    saved: Some(o.handle),
+                    attached: o.attached,
+                },
+            ),
+            Err(why) => {
+                app.flash(Flash::Error(why.into()));
+                return Redirect::to("/drafts").into_response();
+            }
+        },
+        None => (
+            find(&app, q.reply.as_deref()).await,
+            find(&app, q.quote.as_deref()).await,
+            Start::default(),
+        ),
+    };
     let missing = (q.reply.is_some() && reply.is_none()) || (q.quote.is_some() && quote.is_none());
     let title = if reply.is_some() {
         "Reply"
@@ -62,7 +92,7 @@ pub async fn page(State(app): State<Shared>, Query(q): Query<ComposeQuery>) -> R
         @if let Some(ev) = &reply {
             div class="compose-context" { (post::card(ev, &profiles, Place::Thread, None)) }
         }
-        (form(reply.as_ref(), quote.as_ref(), quoted, None))
+        (form(&app, reply.as_ref(), quote.as_ref(), quoted, None, start))
         // Scheduled posts belong to a new post; a reply stays on its post.
         @if reply.is_none() && quote.is_none() { (scheduled_list(&app)) }
     };
@@ -85,11 +115,21 @@ pub async fn find(app: &App, id: Option<&str>) -> Option<Event> {
 }
 
 fn form(
+    app: &App,
     reply: Option<&Event>,
     quote: Option<&Event>,
     quoted: Option<Markup>,
     status: Option<Markup>,
+    start: Start,
 ) -> Markup {
+    // A draft's files come back under this composer's own key.
+    let key = new_key();
+    if !start.attached.is_empty() {
+        app.attachments
+            .lock()
+            .unwrap()
+            .insert(key.clone(), start.attached.clone());
+    }
     let placeholder = match (reply, quote) {
         (Some(_), _) => "Write your reply",
         (_, Some(_)) => "Add your thoughts",
@@ -97,7 +137,8 @@ fn form(
     };
     html! {
         form id="compose" class="compose" method="post" action="/post" h-target="#compose-status" h-swap="outer" {
-            input type="hidden" name="draft" value=(new_draft());
+            input type="hidden" name="key" value=(key);
+            (crate::pages::drafts::handle_field(start.saved, false))
             @if let Some(ev) = reply { input type="hidden" name="reply" value=(ev.id.to_hex()); }
             @if let Some(ev) = quote { input type="hidden" name="quote" value=(ev.id.to_hex()); }
             label class="visually-hidden" for="content" { (placeholder) }
@@ -105,10 +146,10 @@ fn form(
                 textarea id="content" name="content" rows="6" placeholder=(placeholder)
                     h-get="/compose/suggest" h-trigger="input debounce:120ms" h-target="#suggest" h-swap="inner"
                     h-include="#content" h-selection="" h-busy="false" h-combobox="#suggest"
-                    aria-autocomplete="list" aria-controls="suggest" {}
+                    aria-autocomplete="list" aria-controls="suggest" { (start.text) }
                 ul id="suggest" class="suggest" role="listbox" aria-label="Suggestions" {}
             }
-            (attachments_region(&[], None, false))
+            (attachments_region(&start.attached, None, false))
             @if let Some(q) = quoted { (q) }
             details class="schedule" {
                 summary { "Schedule" }
@@ -124,8 +165,11 @@ fn form(
                 }
             }
             div class="compose-actions" {
+                (crate::pages::drafts::state_line(if start.saved.is_some() { "Draft" } else { "" }, false))
+                button type="submit" class="quiet" formaction="/draft" name="sync" value="1" { "Save draft" }
                 button type="submit" name="when" value="now" class="primary" h-reset { @if reply.is_some() { "Reply" } @else { "Post" } }
             }
+            (crate::pages::drafts::saver())
         }
         (status.unwrap_or_else(|| html! { div id="compose-status" {} }))
     }
@@ -135,7 +179,10 @@ fn form(
 pub struct PostForm {
     content: String,
     #[serde(default)]
-    draft: String,
+    key: String,
+    /// The draft this composer has been saving to.
+    #[serde(default)]
+    saved: Option<String>,
     reply: Option<String>,
     quote: Option<String>,
     when: Option<String>,
@@ -154,7 +201,7 @@ pub async fn submit(
         .attachments
         .lock()
         .unwrap()
-        .get(&f.draft)
+        .get(&f.key)
         .cloned()
         .unwrap_or_default();
     let content = with_media(f.content.trim(), &attached);
@@ -162,9 +209,9 @@ pub async fn submit(
         return answer(&app, helm, Status::Problem("Write something first.".into()));
     }
     let imetas: Vec<Vec<String>> = attached.iter().map(|a| a.imeta.clone()).collect();
-    let draft = f.draft.clone();
+    let key = f.key.clone();
     // Sent with this post, so they leave the form; a failure puts them back.
-    let take = |app: &App| app.attachments.lock().unwrap().remove(&draft);
+    let take = |app: &App| app.attachments.lock().unwrap().remove(&key);
     let reply = find(&app, f.reply.as_deref()).await;
     let quote = find(&app, f.quote.as_deref()).await;
     if (f.reply.is_some() && reply.is_none()) || (f.quote.is_some() && quote.is_none()) {
@@ -175,6 +222,15 @@ pub async fn submit(
         );
     }
     let mentions = mentioned(&content);
+    // The draft goes once the post is on its way; Undo brings it back.
+    let saved: Option<u64> = f.saved.as_deref().and_then(|s| s.parse().ok());
+    let kept = crate::pages::drafts::form_of(
+        &app,
+        f.content.trim(),
+        reply.as_ref(),
+        quote.as_ref(),
+        &attached,
+    );
     if f.when.as_deref() == Some("later") {
         let Some(delay) = delay(f.in_amount.as_deref(), f.in_unit.as_deref()) else {
             return answer(
@@ -196,9 +252,12 @@ pub async fn submit(
             at,
         );
         let render: signer::Render = Box::new(move |app, outcome| match outcome {
-            Outcome::Scheduled { at } => answer_draft(app, helm, Status::Scheduled(at), &draft),
+            Outcome::Scheduled { at } => {
+                crate::pages::drafts::sent(app, saved, None);
+                answer_compose(app, helm, Status::Scheduled(at), &key)
+            }
             Outcome::Failed(e) => answer_keeping(
-                draft,
+                key,
                 attached,
                 app,
                 helm,
@@ -226,18 +285,22 @@ pub async fn submit(
                     .lock()
                     .unwrap()
                     .insert(token, Held { rx, sends_at });
+                crate::pages::drafts::sent(app, saved, Some((token, kept)));
                 Status::Held(token, hold_secs)
             }
-            Outcome::Done => Status::Posted,
+            Outcome::Done => {
+                crate::pages::drafts::sent(app, saved, None);
+                Status::Posted
+            }
             Outcome::Failed(e) => {
-                return answer_keeping(draft, attached, app, helm, Status::Failed(e));
+                return answer_keeping(key, attached, app, helm, Status::Failed(e));
             }
             Outcome::Undone => Status::Undone,
             Outcome::Slow | Outcome::Scheduled { .. } | Outcome::Uploaded { .. } => {
                 Status::Problem("Still sending. It will finish in the background.".into())
             }
         };
-        answer_draft(app, helm, status, &draft)
+        answer_compose(app, helm, status, &key)
     });
     signer::publish(&app, rx, render).await
 }
@@ -251,13 +314,22 @@ pub struct Attachment {
 }
 
 impl Attachment {
+    /// One kept in a draft: its NIP-92 tag names its address.
+    pub fn from_imeta(imeta: &[String]) -> Option<Self> {
+        let url = imeta.iter().find_map(|e| e.strip_prefix("url "))?;
+        Some(Self {
+            url: url.to_string(),
+            imeta: imeta.to_vec(),
+        })
+    }
+
     fn is_video(&self) -> bool {
         self.imeta.iter().any(|e| e.starts_with("m video/"))
     }
 }
 
 /// A compose form's own key for its attachments.
-fn new_draft() -> String {
+fn new_key() -> String {
     let b: [u8; 12] = rand::random();
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
@@ -280,7 +352,7 @@ fn with_media(text: &str, attached: &[Attachment]) -> String {
 /// `answer`, after a post that didn't go: its attachments go back to the
 /// form, which shows them again.
 fn answer_keeping(
-    draft: String,
+    key: String,
     attached: Vec<Attachment>,
     app: &App,
     helm: bool,
@@ -290,14 +362,14 @@ fn answer_keeping(
         app.attachments
             .lock()
             .unwrap()
-            .insert(draft.clone(), attached);
+            .insert(key.clone(), attached);
     }
-    answer_draft(app, helm, status, &draft)
+    answer_compose(app, helm, status, &key)
 }
 
 /// `answer` for the composer: the attachments part comes along, emptied
 /// once the post is on its way, or with them back after a failure.
-fn answer_draft(app: &App, helm: bool, status: Status, draft: &str) -> Response {
+fn answer_compose(app: &App, helm: bool, status: Status, key: &str) -> Response {
     if !helm {
         return answer(app, helm, status);
     }
@@ -305,12 +377,21 @@ fn answer_draft(app: &App, helm: bool, status: Status, draft: &str) -> Response 
         .attachments
         .lock()
         .unwrap()
-        .get(draft)
+        .get(key)
         .cloned()
         .unwrap_or_default();
+    // On its way: the composer starts a new draft next time.
+    let gone = matches!(
+        status,
+        Status::Held(..) | Status::Posted | Status::Scheduled(_)
+    );
     shell::fragment(html! {
         (status_line(&status))
         (attachments_region(&attached, None, true))
+        @if gone {
+            (crate::pages::drafts::handle_field(None, true))
+            (crate::pages::drafts::state_line("", true))
+        }
     })
 }
 
@@ -341,7 +422,7 @@ fn attachments_region(attached: &[Attachment], error: Option<&str>, oob: bool) -
             // Attach do it (the `scripting` media query picks, in CSS).
             div class="attach" {
                 input id="attach-file" type="file" name="file" accept="image/*,video/*"
-                    h-post="/upload" h-trigger="change" h-include="#attach-file, #compose input[name=draft]"
+                    h-post="/upload" h-trigger="change" h-include="#attach-file, #compose input[name=key]"
                     h-target="#attachments" h-swap="outer" h-indicator="#attachments";
                 label for="attach-file" class="attach-pick" {
                     (crate::shell::icon(crate::shell::Icon::Image))
@@ -358,7 +439,7 @@ fn attachments_region(attached: &[Attachment], error: Option<&str>, oob: bool) -
 
 /// The attachments part, placed: an upload's answer may come back through
 /// the signer, whose own placement is gone.
-fn attachments_answer(app: &App, helm: bool, draft: &str, error: Option<&str>) -> Response {
+fn attachments_answer(app: &App, helm: bool, key: &str, error: Option<&str>) -> Response {
     if !helm {
         if let Some(e) = error {
             app.flash(Flash::Error(e.to_owned()));
@@ -369,7 +450,7 @@ fn attachments_answer(app: &App, helm: bool, draft: &str, error: Option<&str>) -
         .attachments
         .lock()
         .unwrap()
-        .get(draft)
+        .get(key)
         .cloned()
         .unwrap_or_default();
     let mut res = shell::fragment(attachments_region(&attached, error, false));
@@ -382,7 +463,7 @@ fn attachments_answer(app: &App, helm: bool, draft: &str, error: Option<&str>) -
     res
 }
 
-/// Drafts with attachments kept at once; the oldest goes past this.
+/// Composers with attachments kept at once; the oldest goes past this.
 const KEPT_DRAFTS: usize = 20;
 
 /// POST /upload: send the chosen file to your media server (Blossom) and
@@ -393,11 +474,11 @@ pub async fn upload(
     mut mp: axum::extract::Multipart,
 ) -> Response {
     let helm = shell::is_helm_request(&headers);
-    let mut draft = String::new();
+    let mut key = String::new();
     let mut file: Option<(Vec<u8>, String)> = None;
     while let Ok(Some(field)) = mp.next_field().await {
         match field.name() {
-            Some("draft") => draft = field.text().await.unwrap_or_default(),
+            Some("key") => key = field.text().await.unwrap_or_default(),
             Some("file") if field.file_name().is_some_and(|n| !n.is_empty()) => {
                 let ct = field
                     .content_type()
@@ -411,13 +492,13 @@ pub async fn upload(
         }
     }
     let Some((bytes, ct)) = file.filter(|(b, _)| !b.is_empty()) else {
-        return attachments_answer(&app, helm, &draft, Some("Choose a picture or video first."));
+        return attachments_answer(&app, helm, &key, Some("Choose a picture or video first."));
     };
     if !(ct.starts_with("image/") || ct.starts_with("video/")) {
         return attachments_answer(
             &app,
             helm,
-            &draft,
+            &key,
             Some("Only pictures and videos can be attached."),
         );
     }
@@ -427,24 +508,24 @@ pub async fn upload(
             {
                 let mut all = app.attachments.lock().unwrap();
                 if all.len() >= KEPT_DRAFTS
-                    && !all.contains_key(&draft)
+                    && !all.contains_key(&key)
                     && let Some(k) = all.keys().next().cloned()
                 {
                     all.remove(&k);
                 }
-                all.entry(draft.clone())
+                all.entry(key.clone())
                     .or_default()
                     .push(Attachment { url, imeta });
             }
-            attachments_answer(app, helm, &draft, None)
+            attachments_answer(app, helm, &key, None)
         }
         Outcome::Failed(e) => {
-            attachments_answer(app, helm, &draft, Some(&format!("Couldn't upload it. {e}")))
+            attachments_answer(app, helm, &key, Some(&format!("Couldn't upload it. {e}")))
         }
         _ => attachments_answer(
             app,
             helm,
-            &draft,
+            &key,
             Some("Your media server is slow. Try attaching it again in a moment."),
         ),
     });
@@ -454,7 +535,7 @@ pub async fn upload(
 #[derive(Deserialize)]
 pub struct RemoveForm {
     #[serde(default)]
-    draft: String,
+    key: String,
     remove: String,
 }
 
@@ -465,10 +546,10 @@ pub async fn remove_attachment(
     headers: HeaderMap,
     Form(f): Form<RemoveForm>,
 ) -> Response {
-    if let Some(list) = app.attachments.lock().unwrap().get_mut(&f.draft) {
+    if let Some(list) = app.attachments.lock().unwrap().get_mut(&f.key) {
         list.retain(|a| a.url != f.remove);
     }
-    attachments_answer(&app, shell::is_helm_request(&headers), &f.draft, None)
+    attachments_answer(&app, shell::is_helm_request(&headers), &f.key, None)
 }
 
 /// "in 2 hours" as a duration, within 1 minute and 999 days.
@@ -516,6 +597,8 @@ pub enum Status {
     Posted,
     Failed(String),
     Undone,
+    /// Undone, and back in Drafts.
+    Kept,
     TooLate,
     Scheduled(u64),
     Problem(String),
@@ -608,6 +691,11 @@ pub fn status_at(s: &Status, at: At) -> Markup {
                     format!("That didn't go through. {e} Satori keeps it and will try again."),
                 ),
                 Status::Undone => ("", "status", "Undone. Nothing was sent.".to_string()),
+                Status::Kept => (
+                    "",
+                    "status",
+                    "Undone. Nothing was sent, and it's in your Drafts.".to_string(),
+                ),
                 Status::TooLate => (
                     "",
                     "status",
@@ -648,7 +736,7 @@ fn answer(app: &App, helm: bool, status: Status) -> Response {
     }
     // A failed plain submit keeps its page; anything else starts afresh.
     let body = html! {
-        (form(None, None, None, Some(status_line(&status))))
+        (form(app, None, None, None, Some(status_line(&status)), Start::default()))
         (scheduled_list(app))
     };
     shell::page(app, "New post", Nav::NewPost, body)
@@ -666,6 +754,9 @@ fn answer_at(app: &App, helm: bool, status: Status, at: At) -> Response {
                 Status::Held(..) => Flash::Ok(held.into()),
                 Status::Posted => Flash::Ok(sent.into()),
                 Status::Undone => Flash::Ok("Undone. Nothing was sent.".into()),
+                Status::Kept => {
+                    Flash::Ok("Undone. Nothing was sent, and it's in your Drafts.".into())
+                }
                 Status::TooLate => Flash::Ok("Too late to undo: it was already sent.".into()),
                 Status::Failed(e) | Status::Problem(e) => {
                     Flash::Error(format!("That didn't go through. {e}"))
@@ -714,10 +805,24 @@ pub async fn status(
             },
         }
     };
+    let status = settle_draft(&app, token, status);
     if !matches!(status, Status::Held(..)) {
         app.held_reposts.lock().unwrap().retain(|_, t| *t != token);
     }
     answer_at(&app, helm, status, q.at)
+}
+
+/// A held post settled: if it was taken back, its words return to
+/// Drafts; if it went out, there's nothing to keep.
+fn settle_draft(app: &App, token: u64, status: Status) -> Status {
+    match status {
+        Status::Held(..) => status,
+        Status::Undone if crate::pages::drafts::restore(app, token) => Status::Kept,
+        other => {
+            crate::pages::drafts::forget(app, token);
+            other
+        }
+    }
 }
 
 /// Undo a post in its window, and say truthfully whether it was in time.
@@ -751,6 +856,7 @@ pub async fn undo(
             }
         },
     };
+    let status = settle_draft(&app, token, status);
     if !matches!(status, Status::Held(..)) {
         app.held_reposts.lock().unwrap().retain(|_, t| *t != token);
     }

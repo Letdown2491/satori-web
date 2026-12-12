@@ -151,6 +151,9 @@ pub fn page(app: &App, title: &str, nav: Nav, body: Markup) -> Response {
                 @if let Some(pk) = me {
                     a role="menuitem" href={ "/p/" (render::npub(&pk)) } { "Profile" }
                 }
+                a role="menuitem" href="/bookmarks" { "Bookmarks" }
+                a role="menuitem" href="/lists" { "Lists" }
+                a role="menuitem" href="/drafts" { "Drafts" }
                 hr;
                 a role="menuitem" href="/settings" { "Settings" }
                 form action="/logout" method="post" {

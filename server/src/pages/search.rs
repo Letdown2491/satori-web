@@ -195,7 +195,7 @@ fn problem(q: &str, detail: &str) -> Markup {
 }
 
 /// One person found: picture, name, address and a line about them.
-fn person(p: &Profile) -> Markup {
+pub fn person(p: &Profile) -> Markup {
     let link = format!("/p/{}", render::npub(&p.pubkey));
     let name = if p.name.is_empty() {
         render::short_key(&p.pubkey)
@@ -216,7 +216,7 @@ fn person(p: &Profile) -> Markup {
     }
 }
 
-fn urlencode(s: &str) -> String {
+pub fn urlencode(s: &str) -> String {
     serde_urlencoded::to_string([("", s)])
         .map(|e| e[1..].to_string())
         .unwrap_or_default()

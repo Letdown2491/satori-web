@@ -175,6 +175,35 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
         vec![Tag::parse(["q", &pinned.id.to_hex()]).unwrap()],
         now - 120,
     ));
+    // The tester's people lists (NIP-51 kind 30000): one public, one with
+    // its members encrypted to the tester (#16).
+    out.push(sign(
+        tester,
+        Kind::from(30000),
+        "",
+        vec![
+            t(&["d", "tea"]),
+            t(&["title", "Tea people"]),
+            Tag::public_key(alice.public_key()),
+            Tag::public_key(bob.public_key()),
+        ],
+        now - 110,
+    ));
+    let hidden = serde_json::json!([["p", bob.public_key().to_hex()]]).to_string();
+    let sealed = nip44::encrypt(
+        tester.secret_key(),
+        &tester.public_key(),
+        hidden,
+        nip44::Version::default(),
+    )
+    .expect("encrypt");
+    out.push(sign(
+        tester,
+        Kind::from(30000),
+        &sealed,
+        vec![t(&["d", "quiet"]), t(&["title", "Quiet ones"]), Tag::public_key(alice.public_key())],
+        now - 100,
+    ));
     // Alice pins her third post (NIP-51 kind 10001).
     out.push(sign(
         &alice,

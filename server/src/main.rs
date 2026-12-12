@@ -71,6 +71,8 @@ fn main() {
         notif_seen_before: Default::default(),
         videos: Default::default(),
         attachments: Default::default(),
+        held_drafts: Default::default(),
+        drafts_syncing: Default::default(),
     });
 
     let router = Router::new()
@@ -142,6 +144,14 @@ fn main() {
             post(pages::compose::upload)
                 .layer(axum::extract::DefaultBodyLimit::max(26 * 1024 * 1024)),
         )
+        .route("/bookmarks", get(pages::library::bookmarks))
+        .route("/lists", get(pages::library::lists))
+        .route("/lists/{d}", get(pages::library::list))
+        .route("/lists/{d}/private", get(pages::library::private))
+        .route("/draft", post(pages::drafts::save))
+        .route("/drafts", get(pages::drafts::page))
+        .route("/drafts/list", get(pages::drafts::list_piece))
+        .route("/drafts/{handle}/delete", post(pages::drafts::delete))
         .route("/upload/remove", post(pages::compose::remove_attachment))
         .route("/post/{token}", get(pages::compose::status))
         .route("/undo/{token}", post(pages::compose::undo))
