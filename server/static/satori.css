@@ -318,15 +318,56 @@ a.button { display: inline-block; padding: 6px 12px; border-radius: 8px; border:
     color: var(--ink); text-decoration: none; background: var(--washi); }
 
 /* --- Profiles --- */
-.profile { border-bottom: 1px solid var(--hairline); padding-bottom: 12px; }
-.profile .banner { display: block; width: 100%; aspect-ratio: 3 / 1; object-fit: cover; background: var(--panel); }
-.profile .banner.empty { aspect-ratio: 6 / 1; }
-.profile-head { display: flex; align-items: flex-end; justify-content: space-between; padding: 0 16px; margin-top: -40px; }
-.profile-head .avatar.lg { border: 3px solid var(--washi); box-sizing: content-box; }
-.profile-actions { display: flex; align-items: center; gap: 8px; padding-bottom: 4px; }
-.profile-name { margin: 8px 16px 0; font: 600 calc(var(--body) * 1.4)/1.2 "Source Serif 4", Georgia, serif; overflow-wrap: anywhere; }
-.profile-handle { margin: 2px 16px 0; color: var(--muted); font-size: calc(var(--body) * 0.88); overflow-wrap: anywhere; }
-.profile-about { margin: 10px 16px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* --- Profiles (desktop's header): on a panel, the banner, then a large
+   avatar beside the name, the NIP-05 address and the npub to copy, the
+   buttons on the right; then how to pay, then about. --- */
+.profile { background: var(--panel); border-bottom: 1px solid var(--hairline); padding-bottom: 14px; }
+.profile .banner { display: block; width: 100%; aspect-ratio: 16 / 3; object-fit: cover; background: var(--panel); }
+.profile .banner.empty { aspect-ratio: 8 / 1; }
+.profile-head { display: flex; align-items: center; gap: 16px; padding: 18px 16px 0; }
+.profile-head .avatar.lg { width: 72px; height: 72px; }
+.profile-id { flex: 1; min-width: 0; }
+.profile-actions { display: flex; align-items: center; gap: 8px; align-self: flex-start; margin-top: 18px; }
+.profile-name { margin: 0; font-size: calc(var(--body) * 1.4); font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
+.profile-handle { margin: 4px 0 0; color: var(--ink); font-size: calc(var(--body) * 0.88); overflow-wrap: anywhere; }
+.profile-handle:not(.verified) { color: var(--muted); }
+.profile-npub { margin: 4px 0 0; font-size: calc(var(--body) * 0.81); }
+.profile-about { margin: 12px 16px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A line that copies its text; without JavaScript it opens a page with
+   the text to select, so the hint says nothing about clicking. */
+.copy-line { color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+.copy-line:hover .copy-text { color: var(--ink); }
+@media (scripting: none) { .copy-hint, .needs-js, .dialog .dialog-buttons .needs-js { display: none; } }
+/* How to pay: the zap address, then the targets in three columns. */
+.pay { margin: 12px 16px 0; font-size: calc(var(--body) * 0.88); color: var(--muted); }
+.pay-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; min-width: 0; }
+.pay .mark { width: 17px; height: 17px; flex: none; color: var(--muted); display: inline-grid; place-items: center; }
+.pay .mark .icon { width: 17px; height: 17px; stroke-width: 1.6; }
+.mark.letters { font-size: 10px; font-weight: 600; }
+.pay-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; }
+.pay-target { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 4px 0; background: none; border: 0;
+    color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.pay-target:hover .pay-name { text-decoration: underline; }
+.pay-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pay-row .pay-address { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.pay-net { color: var(--warn); flex: none; }
+/* The card a target opens. */
+.dialog.pay-card { width: min(340px, calc(100vw - 32px)); text-align: center; }
+.pay-card h2 { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 14px; font-size: calc(var(--body) * 1.12); font-weight: 500; }
+.pay-card h2 .mark { width: 18px; height: 18px; }
+.pay-card .ticker { color: var(--muted); font-size: calc(var(--body) * 0.81); }
+.pay-card .qr { background: #fff; padding: 12px; border-radius: 4px; width: 216px; margin: 0 auto; }
+.pay-card .qr svg { display: block; width: 100%; height: auto; }
+.pay-full { margin: 14px 0 0; padding: 8px 10px; background: var(--washi); border: 1px solid var(--hairline); border-radius: 6px; text-align: left; }
+.pay-full code { color: var(--ink); font: 13px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+.pay-card .dialog-buttons { justify-content: center; }
+/* Edit profile. */
+.edit-profile { display: grid; gap: 14px; padding: 16px; }
+.edit-field { display: grid; gap: 4px; }
+.edit-field label { font-size: calc(var(--body) * 0.88); font-weight: 500; }
+.edit-field input, .edit-field textarea { width: 100%; box-sizing: border-box; }
+.edit-field .hint { margin: 0; color: var(--muted); font-size: calc(var(--body) * 0.81); }
+.edit-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .profile-about a { color: var(--muted); text-decoration: underline; }
 .follow { display: flex; align-items: center; gap: 8px; }
 .inline-error { margin: 0; color: var(--error); font-size: calc(var(--body) * 0.81); max-width: 220px; }
@@ -859,7 +900,8 @@ a.draft-snippet:hover { text-decoration: underline; }
     .post .actions .act-menu .menu { left: 0; right: auto; max-width: 100%; }
     .post .actions .menu.reactions { grid-template-columns: repeat(auto-fill, 40px); width: min(262px, 100%); }
     .profile-head { flex-wrap: wrap; row-gap: 8px; }
-    .profile-actions { flex-wrap: wrap; margin-left: auto; }
+    .profile-actions { flex-wrap: wrap; margin: 0 0 0 auto; }
+    .pay-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Media clips its corners, so a video's focus ring sits inside them. */
 .media :focus-visible { outline-offset: -3px; }

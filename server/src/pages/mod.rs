@@ -3,6 +3,7 @@
 pub mod actions;
 pub mod compose;
 pub mod drafts;
+pub mod edit_profile;
 pub mod home;
 pub mod kinds;
 pub mod library;

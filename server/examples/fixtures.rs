@@ -477,6 +477,48 @@ async fn main() {
             }
             println!("repost {}", repost.id.to_hex());
         }
+        [_, "payto", url] => {
+            // Carol has a zap address and a NIP-A3 list: Lightning with
+            // the same address (shown once), Monero, Scruple, a testnet
+            // Bitcoin address, Venmo, and a Scruple typo (left out).
+            let carol = person("satori-web test carol");
+            let now = Timestamp::now().as_secs();
+            let profile = sign(
+                &carol,
+                Kind::Metadata,
+                r#"{"name":"Carol","about":"Pays for the tea.","lud16":"carol@example.com"}"#,
+                vec![],
+                now,
+            );
+            let payto = |t: &str, a: &str| Tag::parse(["payto", t, a]).expect("tag");
+            let list = sign(
+                &carol,
+                Kind::Custom(10133),
+                "",
+                vec![
+                    payto("lightning", "carol@example.com"),
+                    payto(
+                        "xmr",
+                        "4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge",
+                    ),
+                    payto(
+                        "scruple",
+                        "xsl1:b57a37f4e83685d68bece1290c7001283c359ae51aeba25a117996a1de058173",
+                    ),
+                    payto("bitcoin", "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx"),
+                    payto("venmo", "carol-tea"),
+                    payto("scruple", "xsl1qtypo"),
+                ],
+                now,
+            );
+            let client = Client::default();
+            client.add_relay(*url).await.expect("relay");
+            client.connect().await;
+            for ev in [&profile, &list] {
+                client.send_event(ev).await.expect("send");
+            }
+            println!("{}", carol.public_key().to_bech32().expect("npub"));
+        }
         [_, "wallet", url] => wallet(url).await,
         [_, "people"] => {
             for who in ["alice", "bob"] {
@@ -485,7 +527,7 @@ async fn main() {
             }
         }
         _ => panic!(
-            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures repost <ws-url> | fixtures wallet <ws-url> | fixtures people"
+            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures repost <ws-url> | fixtures payto <ws-url> | fixtures wallet <ws-url> | fixtures people"
         ),
     }
 }

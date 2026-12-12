@@ -18,6 +18,7 @@ mod form;
 mod markdown;
 mod media;
 mod pages;
+mod payto;
 mod render;
 mod shell;
 mod signer;
@@ -112,7 +113,12 @@ fn main() {
         .route("/settings/privacy", post(pages::settings::set_privacy))
         .route("/e/{id}", get(pages::thread::page))
         .route("/p/{id}", get(pages::profile::page))
+        .route(
+            "/profile/edit",
+            get(pages::edit_profile::page).post(pages::edit_profile::save),
+        )
         .route("/p/{id}/posts", get(pages::profile::posts_fragment))
+        .route("/p/{id}/copy/{what}", get(pages::profile::copy_page))
         .route("/p/{id}/follow", post(pages::profile::follow))
         .route("/p/{id}/mute", post(pages::profile::mute))
         .route("/e/{id}/replies", get(pages::thread::replies_fragment))

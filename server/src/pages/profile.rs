@@ -14,6 +14,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
 use satori_core::manager::Profile;
+use satori_core::nip::payto::PaymentTarget;
 use serde::Deserialize;
 
 use crate::pages::actions::Mine;
@@ -90,11 +91,14 @@ async fn render(app: &App, pk: PublicKey, with_posts: bool) -> Response {
         }
     }
     let profile = profiles.get(&pk).cloned();
+    // The store answers at once; a first fetch gets a short wait here,
+    // and the header the posts bring back asks again.
+    let targets = payment_targets(app, pk, TARGETS_FIRST).await;
     let name = render::name(&pk, &profiles);
     let link = format!("/p/{}", render::npub(&pk));
     let body = html! {
         h1 class="visually-hidden" { (name) }
-        (header(app, pk, profile.as_ref(), &profiles, muted, false))
+        (header(app, pk, profile.as_ref(), &profiles, &targets, muted, false))
         @if muted {
             div class="notice" role="status" {
                 p { "You muted " (name) ". Their posts are hidden." }
@@ -123,12 +127,14 @@ fn header(
     pk: PublicKey,
     profile: Option<&Profile>,
     profiles: &HashMap<PublicKey, Profile>,
+    targets: &[PaymentTarget],
     muted: bool,
     late: bool,
 ) -> Markup {
     let me = app.core.pubkey();
     let name = render::name(&pk, profiles);
-    let link = format!("/p/{}", render::npub(&pk));
+    let npub = render::npub(&pk);
+    let link = format!("/p/{npub}");
     let banner = profile
         .map(|p| p.banner.as_str())
         .filter(|b| b.starts_with("https://"));
@@ -139,10 +145,27 @@ fn header(
             } @else {
                 div class="banner empty" {}
             }
+            // Desktop's header: a large avatar beside the name, the NIP-05
+            // address, and the npub to copy; the buttons on the right.
             div class="profile-head" {
                 (render::avatar(Some(&pk), profile, "lg"))
+                div class="profile-id" {
+                    p class="profile-name" { (name) }
+                    @if let Some(nip05) = profile.map(|p| p.nip05.as_str()).filter(|n| !n.is_empty()) {
+                        @let verified = satori_core::nip05::verified(&pk, nip05);
+                        p class={ "profile-handle" @if verified { " verified" } } {
+                            @if verified { span class="tick" aria-hidden="true" { "✓ " } span class="visually-hidden" { "Verified: " } }
+                            (nip05.trim_start_matches("_@"))
+                        }
+                    }
+                    p class="profile-npub" {
+                        (crate::payto::copy_line(&npub, &render::short_key(&pk), &format!("{link}/copy/npub")))
+                    }
+                }
                 div class="profile-actions" {
-                    @if me != Some(pk) {
+                    @if me == Some(pk) {
+                        a class="button" href="/profile/edit" { "Edit profile" }
+                    } @else {
                         a class="button" href={ "/m/" (render::npub(&pk)) } { "Message" }
                         (follow_button(&link, app.core.is_following(&pk), None))
                         details class="more-menu" h-dismiss {
@@ -154,13 +177,7 @@ fn header(
                     }
                 }
             }
-            p class="profile-name" { (name) }
-            p class="profile-handle" {
-                @match profile.map(|p| p.nip05.as_str()).filter(|n| !n.is_empty()) {
-                    Some(nip05) => { (nip05.trim_start_matches("_@")) }
-                    None => { (render::short_key(&pk)) }
-                }
-            }
+            (crate::payto::block(targets, profile.map(|p| p.lud.as_str()), &render::npub(&pk)))
             @if let Some(about) = profile.map(|p| p.about.as_str()).filter(|a| !a.trim().is_empty()) {
                 div class="profile-about" { (render::content(about, profiles)) }
             }
@@ -182,15 +199,24 @@ const PINNED_READ: Duration = Duration::from_secs(9);
 /// `late`: this is a fragment loading into a page whose header may have
 /// shown before the profile arrived, so it brings the header too.
 async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
-    let (mut g, mut pinned) = tokio::join!(
+    // The header these posts bring back asks for payment targets at the
+    // same time, so it doesn't wait on them after the posts.
+    let wait = if late { TARGETS_LATE } else { Duration::ZERO };
+    let (mut g, mut pinned, targets) = tokio::join!(
         post::gather(app.core.profile(pk), post::RELAY_READ),
-        post::gather(app.core.pinned_notes(pk), PINNED_READ)
+        post::gather(app.core.pinned_notes(pk), PINNED_READ),
+        payment_targets(app, pk, wait)
     );
     post::fill_profiles(&app.core, &mut pinned).await;
     g.profiles.extend(pinned.profiles.clone());
     post::fill_profiles(&app.core, &mut g).await;
     let link = format!("/p/{}", render::npub(&pk));
-    let profile = app.core.profile_of(&pk);
+    // The profile this read just brought back is newer than the cache's.
+    let profile = g
+        .profiles
+        .get(&pk)
+        .cloned()
+        .or_else(|| app.core.profile_of(&pk));
     let mut named = g.profiles.clone();
     if let Some(p) = &profile {
         named.insert(pk, p.clone());
@@ -199,7 +225,7 @@ async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
     let mine = Mine::now(app);
     html! {
         @if late && profile.is_some() {
-            (header(app, pk, profile.as_ref(), &named, muted, true))
+            (header(app, pk, profile.as_ref(), &named, &targets, muted, true))
         }
         div id="posts" {
             @if !pinned.notes.is_empty() {
@@ -228,6 +254,64 @@ async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
             }
         }
     }
+}
+
+/// How long the page waits for payment targets the store doesn't hold.
+const TARGETS_FIRST: Duration = Duration::from_millis(800);
+/// How long the header the posts bring back waits, with a check for a
+/// newer list (one edited in another app).
+const TARGETS_LATE: Duration = Duration::from_secs(4);
+
+/// Their NIP-A3 payment targets: the core's, store first. With `wait`
+/// long enough, a stored list is checked against the relays once.
+async fn payment_targets(app: &App, pk: PublicKey, wait: Duration) -> Vec<PaymentTarget> {
+    if wait.is_zero() {
+        return Vec::new();
+    }
+    let stop = tokio::time::Instant::now() + wait;
+    let found = tokio::time::timeout_at(stop, app.core.payment_targets(pk))
+        .await
+        .unwrap_or_default();
+    if wait < TARGETS_LATE || found.is_empty() {
+        return found;
+    }
+    match tokio::time::timeout_at(stop, app.core.refresh_payment_targets(pk)).await {
+        Ok(Some(newer)) => newer,
+        _ => found,
+    }
+}
+
+/// GET /p/{id}/copy/{npub|zap}: what a copy line copies, ready to select,
+/// for a browser that couldn't copy it.
+pub async fn copy_page(
+    State(app): State<Shared>,
+    Path((id, what)): Path<(String, String)>,
+) -> Response {
+    let Some(pk) = parse_person(&id) else {
+        return not_found();
+    };
+    let (title, text) = match what.as_str() {
+        "npub" => ("Public key", render::npub(&pk)),
+        "zap" => match app
+            .core
+            .profile_of(&pk)
+            .map(|p| p.lud)
+            .filter(|l| !l.is_empty())
+        {
+            Some(lud) => ("Zap address", lud),
+            None => return not_found(),
+        },
+        _ => return not_found(),
+    };
+    let body = html! {
+        div class="copy-page" {
+            label for="copy-text" { (title) }
+            textarea id="copy-text" readonly rows="3" autofocus { (text) }
+            p class="hint" { "Select it and copy it." }
+            a href={ "/p/" (render::npub(&pk)) } { "Back to the profile" }
+        }
+    };
+    shell::page(&app, title, Nav::None, body)
 }
 
 /// Their posts below `until`, as Home's older pages.
