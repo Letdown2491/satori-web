@@ -151,21 +151,11 @@ async fn connect_and_wait(app: &Shared, uri: String) {
             }
             Some(Refused::Said(e)) => p.error = Some(e),
             Some(Refused::Failed(e)) => {
-                p.error = Some(format!("Couldn't connect. {}", sentence(&e)))
+                p.error = Some(format!("Couldn't connect. {}", crate::render::sentence(&e)))
             }
         }
     });
     let _ = tokio::time::timeout(CONNECT_WAIT, wait).await;
-}
-
-/// The core's words as a sentence: a capital first, a full stop last.
-pub fn sentence(s: &str) -> String {
-    let s = s.trim().trim_end_matches('.');
-    let mut c = s.chars();
-    match c.next() {
-        Some(first) => format!("{}{}.", first.to_uppercase(), c.as_str()),
-        None => String::new(),
-    }
 }
 
 /// Why a connect didn't go through.

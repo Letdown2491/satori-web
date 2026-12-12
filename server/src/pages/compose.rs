@@ -7,6 +7,7 @@
 //! Times are relative ("in 2 hours"): a browser's date field has no time
 //! zone, and without app JavaScript the server can't learn the reader's.
 
+use crate::render::sentence;
 use std::time::{Duration, Instant};
 
 use crate::form::Form;
@@ -261,7 +262,7 @@ pub async fn submit(
                 attached,
                 app,
                 helm,
-                Status::Problem(format!("Couldn't schedule it. {e}")),
+                Status::Problem(format!("Couldn't schedule it. {}", sentence(&e))),
             ),
             _ => answer(
                 app,
@@ -519,9 +520,12 @@ pub async fn upload(
             }
             attachments_answer(app, helm, &key, None)
         }
-        Outcome::Failed(e) => {
-            attachments_answer(app, helm, &key, Some(&format!("Couldn't upload it. {e}")))
-        }
+        Outcome::Failed(e) => attachments_answer(
+            app,
+            helm,
+            &key,
+            Some(&format!("Couldn't upload it. {}", sentence(&e))),
+        ),
         _ => attachments_answer(
             app,
             helm,
@@ -688,7 +692,10 @@ pub fn status_at(s: &Status, at: At) -> Markup {
                 Status::Failed(e) => (
                     "error",
                     "alert",
-                    format!("That didn't go through. {e} Satori keeps it and will try again."),
+                    format!(
+                        "That didn't go through. {} Satori keeps it and will try again.",
+                        sentence(e)
+                    ),
                 ),
                 Status::Undone => ("", "status", "Undone. Nothing was sent.".to_string()),
                 Status::Kept => (
@@ -759,7 +766,7 @@ fn answer_at(app: &App, helm: bool, status: Status, at: At) -> Response {
                 }
                 Status::TooLate => Flash::Ok("Too late to undo: it was already sent.".into()),
                 Status::Failed(e) | Status::Problem(e) => {
-                    Flash::Error(format!("That didn't go through. {e}"))
+                    Flash::Error(format!("That didn't go through. {}", sentence(e)))
                 }
                 Status::Scheduled(_) => Flash::Ok("Scheduled.".into()),
             };

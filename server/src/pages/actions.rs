@@ -8,6 +8,7 @@
 //! The reaction and list menus load when they open, so a feed of forty
 //! posts doesn't carry forty copies of them.
 
+use crate::render::sentence;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -332,7 +333,9 @@ fn settle(app: &App, helm: bool, ev: &Event, toast: Option<Status>) -> Response 
     if !helm {
         if let Some(s) = &toast {
             let text = match s {
-                Status::Failed(e) => Flash::Error(format!("That didn't go through. {e}")),
+                Status::Failed(e) => {
+                    Flash::Error(format!("That didn't go through. {}", sentence(e)))
+                }
                 Status::Problem(e) => Flash::Error(e.clone()),
                 Status::Held(..) => Flash::Ok("Reposting. It goes out in a few seconds.".into()),
                 Status::Undone => Flash::Ok("Undone. Nothing was sent.".into()),
@@ -363,7 +366,10 @@ pub fn oob(toast: Markup) -> Markup {
 fn outcome_toast(outcome: Outcome) -> Option<Status> {
     match outcome {
         Outcome::Done | Outcome::Undone => None,
-        Outcome::Failed(e) => Some(Status::Problem(format!("That didn't go through. {e}"))),
+        Outcome::Failed(e) => Some(Status::Problem(format!(
+            "That didn't go through. {}",
+            sentence(&e)
+        ))),
         Outcome::Slow => Some(Status::Problem(
             "Still waiting on the signer or relays. It finishes in the background.".into(),
         )),
@@ -497,7 +503,7 @@ fn zap_reason(reason: &str) -> String {
     if reason.contains("already in flight") {
         return "A zap on this post is already on its way.".into();
     }
-    crate::pages::wallet::sentence(reason)
+    sentence(reason)
 }
 
 #[derive(Deserialize)]

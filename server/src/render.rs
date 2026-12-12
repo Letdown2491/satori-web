@@ -346,8 +346,28 @@ pub fn enso(size: u32) -> Markup {
     }
 }
 
+/// Words from the core ("the signer declined") as a sentence: a capital
+/// first and a full stop last, for messages that read like sentences
+/// (design.md, Words).
+pub fn sentence(s: &str) -> String {
+    let s = s.trim().trim_end_matches('.');
+    let mut c = s.chars();
+    match c.next() {
+        Some(first) => format!("{}{}.", first.to_uppercase(), c.as_str()),
+        None => String::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn core_words_become_sentences() {
+        assert_eq!(sentence("the signer declined"), "The signer declined.");
+        assert_eq!(sentence("timed out."), "Timed out.");
+        assert_eq!(sentence("  relay said: blocked  "), "Relay said: blocked.");
+        assert_eq!(sentence(""), "");
+    }
     use super::*;
 
     #[test]

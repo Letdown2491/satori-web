@@ -7,6 +7,7 @@
 //! Each change is a plain form that comes back to this page with a
 //! notice saying what happened.
 
+use crate::render::sentence;
 use std::sync::RwLock;
 
 use crate::form::Form;
@@ -290,7 +291,7 @@ fn rules(title: &str, rule: &str, values: &[String], placeholder: &str) -> Marku
 fn back(app: &App, outcome: Outcome, done: String, what: &str) -> Response {
     match outcome {
         Outcome::Done => app.flash(Flash::Ok(done)),
-        Outcome::Failed(e) => app.flash(Flash::Error(format!("Couldn't {what}. {e}"))),
+        Outcome::Failed(e) => app.flash(Flash::Error(format!("Couldn't {what}. {}", sentence(&e)))),
         Outcome::Slow => app.flash(Flash::Ok(
             "Still saving. Your signer or the relays are slow; it finishes in the background."
                 .into(),
@@ -517,7 +518,10 @@ pub struct ThemeForm {
 pub async fn set_theme(State(app): State<Shared>, Form(f): Form<ThemeForm>) -> Response {
     match save_theme(f.theme) {
         Ok(()) => app.flash(Flash::Ok("Theme saved.".into())),
-        Err(e) => app.flash(Flash::Error(format!("Couldn't save the theme. {e}"))),
+        Err(e) => app.flash(Flash::Error(format!(
+            "Couldn't save the theme. {}",
+            sentence(&e.to_string())
+        ))),
     }
     shell::whole_page(Redirect::to("/settings").into_response(), "/settings")
 }

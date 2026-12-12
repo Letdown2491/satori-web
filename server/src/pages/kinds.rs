@@ -6,6 +6,7 @@
 //! goes through the signer, so its answer names its own place
 //! (`H-Retarget`); without JavaScript each lands back on the post's page.
 
+use crate::render::sentence;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -173,7 +174,7 @@ pub async fn vote(
                     &p,
                     &chosen,
                     false,
-                    Some(&format!("Couldn't vote. {e}")),
+                    Some(&format!("Couldn't vote. {}", sentence(&e))),
                 ),
                 target.clone(),
             ),
@@ -210,13 +211,20 @@ pub async fn rsvp(
     let render: signer::Render = Box::new(move |app, outcome| {
         if !helm {
             if let Outcome::Failed(e) = &outcome {
-                app.flash(crate::state::Flash::Error(format!("Couldn't answer. {e}")));
+                app.flash(crate::state::Flash::Error(format!(
+                    "Couldn't answer. {}",
+                    sentence(e)
+                )));
             }
             return back_to(&ev);
         }
         match outcome {
             Outcome::Failed(e) => placed(
-                cards::rsvp(&ev, None, Some(&format!("Couldn't answer. {e}"))),
+                cards::rsvp(
+                    &ev,
+                    None,
+                    Some(&format!("Couldn't answer. {}", sentence(&e))),
+                ),
                 target.clone(),
             ),
             _ => placed(cards::rsvp(&ev, Some(&status), None), target.clone()),
@@ -461,7 +469,7 @@ pub async fn comment(
                     crate::state::Flash::Ok("Commenting. It goes out in a few seconds.".into())
                 }
                 Status::Failed(e) | Status::Problem(e) => {
-                    crate::state::Flash::Error(format!("Couldn't comment. {e}"))
+                    crate::state::Flash::Error(format!("Couldn't comment. {}", sentence(e)))
                 }
                 _ => crate::state::Flash::Ok("Commented.".into()),
             });

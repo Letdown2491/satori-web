@@ -3,6 +3,7 @@
 //! mute publish through the core; with an extension, the signing goes
 //! through the browser like any other action.
 
+use crate::render::sentence;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -323,7 +324,7 @@ pub async fn follow(
     let rx = app.core.set_following(pk, f.follow);
     let render: signer::Render = Box::new(move |app, outcome| {
         let error = match &outcome {
-            Outcome::Failed(e) => Some(format!("That didn't go through. {e}")),
+            Outcome::Failed(e) => Some(format!("That didn't go through. {}", sentence(e))),
             Outcome::Slow => Some("Still sending. It will finish in the background.".into()),
             _ => None,
         };
@@ -370,7 +371,10 @@ pub async fn mute(
             .unwrap_or_else(|| render::short_key(&pk));
         let verb = if mute { "mute" } else { "unmute" };
         match outcome {
-            Outcome::Failed(e) => app.flash(Flash::Error(format!("Couldn't {verb} {name}. {e}"))),
+            Outcome::Failed(e) => app.flash(Flash::Error(format!(
+                "Couldn't {verb} {name}. {}",
+                sentence(&e)
+            ))),
             Outcome::Slow => app.flash(Flash::Ok(
                 "Still sending. It will finish in the background.".into(),
             )),
