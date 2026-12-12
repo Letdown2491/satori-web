@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.9.0] - Unreleased
+## [0.9.0] - 2026-12-11
 
 Satori for the web is now the Rust server alone. It catches up with the TypeScript app on everything that matters (messages, Tor, media, search, every kind of post, drafts, the wallet and Docker), and the TypeScript app is retired.
 
@@ -43,7 +43,7 @@ Satori for the web is now the Rust server alone. It catches up with the TypeScri
 - The composer writes notes, replies and quotes. Drafts of other kinds, written in another app, show read only.
 - Bookmark sets other than your main bookmarks can't be browsed yet.
 
-## [0.8.0] - Unreleased
+## [0.8.0] - 2026-12-11
 
 The Rust foundation: a new server in `server/`, built on satori-core, the engine Satori for desktop runs. It covers what you need every day. The TypeScript app is unchanged and keeps running beside it until 0.9.0 replaces it.
 
