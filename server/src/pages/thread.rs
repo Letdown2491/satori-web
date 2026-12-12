@@ -127,7 +127,7 @@ pub async fn page(
             }
         }
     };
-    shell::page(&app, "Post", Nav::None, body)
+    shell::page(&app, "Thread", Nav::None, body)
 }
 
 /// The replies, oldest first, as helm.js loads them below the opened post.

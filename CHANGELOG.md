@@ -27,7 +27,7 @@ Satori for the web looks and works like Satori for desktop, following the design
 ### Changed
 
 - **Desktop's icon strip.** On wide screens the labelled sidebar is now desktop's narrow strip of icons, right beside the page and centred with it: your avatar, then Home, Search, Notifications, Messages and a vermilion pencil for New post, with a vermilion bar beside the current screen. The page has no side lines, and your menu opens beside the strip, with Sign out in vermilion.
-- **Posts take desktop's layout.** No lines between posts, only space. A small avatar sits inline with the name, the time goes to the right, and the text runs from the post's left edge. "Replying to" moves under the name, quoted posts nest with a rail on the left instead of sitting in a bordered card, and "Show more" is a quiet line under the fade.
+- **Posts take desktop's layout.** No lines between posts, only space. A small avatar sits inline with the name, the time goes to the right, and the text runs from the post's left edge. "Replying to" moves under the name, quoted posts nest with a rail on the left instead of sitting in a bordered card, and "Show more" is a quiet line under the fade. In a thread the opened post loses its card too, keeping only its larger text, and the page is called Thread.
 - **"‹ Back · Title".** Every page below Home starts with a Back link and its name. Back returns to the page you came from, with its place kept, and on a page opened from a link it goes to Home. On phones, the tabs' own screens keep your avatar.
 - Messages that pass on the core's own words now read as sentences.
 - helm.js is updated from 0.16.0 to 0.18.0, for copying to the clipboard, right-click menus that stay open on Linux and macOS, a start-up fix, and Back links.
