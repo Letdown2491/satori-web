@@ -60,6 +60,26 @@ jobs:
           kill -TERM "$SRV"; wait "$SRV" || true
           [ -n "$ok" ] || { echo "the server didn't answer within 20s"; exit 1; }
 
+  image:
+    # The Docker image builds from the pinned core (docker-compose.yml).
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: DOCKER_BUILDKIT=1 docker build -t satori-web server
+      - name: Boot smoke test
+        run: |
+          docker run -d --name satori -p 127.0.0.1:8787:8787 satori-web
+          ok=
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:8787/login" || true)
+            if [ "$code" = "200" ]; then echo "the sign-in page answered"; ok=1; break; fi
+            sleep 0.5
+          done
+          docker logs satori
+          [ -n "$ok" ] || { echo "the image didn't answer within 20s"; exit 1; }
+
   core-main:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

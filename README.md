@@ -58,9 +58,23 @@ It reads its settings from the environment: `HOST` and `PORT`, `SATORI_OWNER=npu
 
 ## Self-hosting
 
-Run it on your own machine and it is yours. Lock sign-in to yourself with `SATORI_OWNER`, and everything except the login page requires a session, so a stranger who finds the address meets a wall, not your data.
+Run the Docker stack and it is yours:
 
-The Docker stack, with a Tor sidecar that publishes a `.onion` only your key can open, and the [Start9](https://start9.com) package at [Letdown2491/satori-startos](https://github.com/Letdown2491/satori-startos) are being rebuilt for the Rust server. Until they're back, run the server as above.
+```bash
+docker compose up -d --build     # http://127.0.0.1:8787
+```
+
+Sign in once to claim the server, or set `SATORI_OWNER=npub1you` in `docker-compose.yml` first. Everything except the login page requires a session, so a stranger who finds the address meets a wall, not your data.
+
+To reach it from anywhere, the stack's Tor sidecar publishes a `.onion`, and port 8787 never touches the internet:
+
+```bash
+docker compose exec tor cat /var/lib/tor/hidden_service/hostname
+```
+
+Add Tor client authorization and the address becomes invisible to anyone without your key. `sh tor/gen-client-auth.sh` makes a key pair. Save the server line it prints as `/var/lib/tor/hidden_service/authorized_clients/me.auth` in the `tor` container, run `docker compose restart tor`, and give Tor Browser the private key when it asks. The same sidecar is the proxy Settings > Privacy routes through.
+
+Running a [Start9](https://start9.com) server? The package at [Letdown2491/satori-startos](https://github.com/Letdown2491/satori-startos) still runs the TypeScript app (0.7). Its move to the Rust server comes in a later release.
 
 ## License
 

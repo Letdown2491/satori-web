@@ -1,0 +1,46 @@
+# Satori for the web, with a Tor sidecar.
+#
+#   docker compose up -d --build
+#   # sign in once at http://127.0.0.1:8787 to claim the server (or set SATORI_OWNER first)
+#   # then read your .onion address:
+#   docker compose exec tor cat /var/lib/tor/hidden_service/hostname
+#
+# The sidecar does two jobs: it is the SOCKS proxy Settings > Privacy routes
+# through, and it publishes Satori as a Tor v3 hidden service, so you can
+# reach it from anywhere while port 8787 stays on this machine. See
+# "Self-hosting" in README.md for client authorization.
+
+name: satori
+
+services:
+  satori:
+    build: ./server
+    container_name: satori
+    environment:
+      - TOR_SOCKS=socks5h://tor:9050
+      # Who may sign in. Without it, the first sign-in claims the server, so
+      # sign in locally before exposing it.
+      # - SATORI_OWNER=npub1yourownnpub
+    ports:
+      # Local access only. The .onion is the way in from elsewhere; drop
+      # this line once you've signed in if you only want that.
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - satori-data:/data
+    depends_on:
+      - tor
+    restart: unless-stopped
+
+  # Tor from current Alpine (see tor/Dockerfile). The volume keeps the
+  # .onion address, its keys and any client authorization.
+  tor:
+    build: ./tor
+    container_name: satori-tor
+    command: ["tor", "-f", "/etc/tor/torrc-hidden-service"]
+    volumes:
+      - tor-data:/var/lib/tor
+    restart: unless-stopped
+
+volumes:
+  satori-data:
+  tor-data:

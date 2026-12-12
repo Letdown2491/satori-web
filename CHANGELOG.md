@@ -6,11 +6,11 @@ All notable changes to this project are documented here. The format is based on
 
 ## [0.9.0] - Unreleased
 
-Satori for the web is now the Rust server alone. It catches up with the TypeScript app on everything that matters (messages, Tor, media, search, every kind of post, drafts and the wallet), and the TypeScript app is retired.
+Satori for the web is now the Rust server alone. It catches up with the TypeScript app on everything that matters (messages, Tor, media, search, every kind of post, drafts, the wallet and Docker), and the TypeScript app is retired.
 
 ### Removed
 
-- **The TypeScript app**, with the Dockerfile and compose files that built and ran it. They stay in Git history. Docker, with its Tor sidecar, and the Start9 package come back for the Rust server in a later release; until then, run the server with `cargo run --release` in `server/`. Nothing is imported from the old app's data folder: it all refills from your relays, except the old app's local drafts and scheduled posts.
+- **The TypeScript app**, which stays in Git history. Nothing is imported from its data folder: it all refills from your relays, except the old app's local drafts and scheduled posts. The Start9 package still runs the TypeScript app until a later release moves it to the Rust server.
 
 ### Added
 
@@ -24,6 +24,7 @@ Satori for the web is now the Rust server alone. It catches up with the TypeScri
 - **Comments** (NIP-22) on everything that isn't a note, held for the undo window like posts.
 - **Drafts** (NIP-37). The composer saves as you type, and Save draft also syncs the draft to your relays, encrypted. Undo puts a post back in Drafts. Drafts opens notes, replies and quotes in the composer, and shows other kinds read only.
 - **Bookmarks** and **Lists**, with a list's private members decrypted through your signer.
+- **Docker**: `docker compose up -d --build` runs the server with a Tor sidecar, which publishes it as a `.onion` (with optional client authorization) and is the proxy Settings > Privacy uses. The image is the server alone, running as an unprivileged user, with its data in a volume.
 - **A wallet**, through Nostr Wallet Connect, on its own page and in Settings. It shows the wallet's name and balance, and zaps pay through it. A wallet relay on a private network asks before Satori connects to it.
 
 ### Changed
