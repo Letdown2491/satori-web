@@ -5,8 +5,9 @@
 //! - `fixtures serve <port> <ws-url>` runs the relay on `<port>` and loads
 //!   Alice and Bob: profiles, 60 and 20 posts across a week, a long post,
 //!   a mention, a link, a reply, a pinned post, a poll, an event, an
-//!   article and a quote, plus the tester's relay
-//!   list. `<ws-url>` is how the server reaches the relay.
+//!   article and a quote, attestations of each shape seen on relays
+//!   (#40), plus the tester's relay list and follows (Alice and Bob).
+//!   `<ws-url>` is how the server reaches the relay.
 //! - `fixtures store <ws-url>` saves the tester's relay list into the
 //!   store at `$XDG_DATA_HOME/satori`, while the server is stopped, so
 //!   the core reads from and publishes to that relay.
@@ -211,6 +212,84 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
             Tag::public_key(alice.public_key()),
         ],
         now - 100,
+    ));
+    // Attestations (#40), one of each shape seen on public relays: Bob
+    // vouches for Alice's pinned post (Attestr: d, e, s and a validity
+    // window), Carol, whom the tester doesn't follow, disputes it
+    // (WalletScrutiny's `validity`), Bob vouches for Alice herself
+    // (Brainstorm: a lone p, `vouched`), and Alice is still checking one
+    // of Bob's posts. The tester follows Alice and Bob, so the trust
+    // chips have something to say.
+    let carol = person("satori-web test carol");
+    out.push(sign(
+        &carol,
+        Kind::Metadata,
+        r#"{"name":"Carol","about":"A stranger to the tester."}"#,
+        vec![],
+        now - 9 * 86400,
+    ));
+    out.push(sign(
+        tester,
+        Kind::ContactList,
+        "",
+        vec![
+            Tag::public_key(alice.public_key()),
+            Tag::public_key(bob.public_key()),
+        ],
+        now - 7000,
+    ));
+    let pin_hex = pinned.id.to_hex();
+    out.push(sign(
+        &bob,
+        Kind::from(31871),
+        "Checked with Alice on a call: this post is hers.",
+        vec![
+            t(&["d", "alice-pinned"]),
+            t(&["e", &pin_hex, relay]),
+            t(&["s", "valid"]),
+            t(&["valid_from", &(now - 86400).to_string()]),
+            t(&["valid_to", &(now + 180 * 86400).to_string()]),
+        ],
+        now - 90,
+    ));
+    out.push(sign(
+        &carol,
+        Kind::from(31871),
+        "",
+        vec![
+            t(&["d", "alice-pinned"]),
+            t(&["e", &pin_hex]),
+            t(&["validity", "invalid"]),
+        ],
+        now - 80,
+    ));
+    out.push(sign(
+        &bob,
+        Kind::from(31871),
+        "Known her for years.",
+        vec![
+            t(&["d", &alice.public_key().to_hex()]),
+            t(&["p", &alice.public_key().to_hex(), relay]),
+            t(&["s", "vouched"]),
+        ],
+        now - 70,
+    ));
+    let bobs_newest = out
+        .iter()
+        .filter(|e| e.pubkey == bob.public_key() && e.kind == Kind::TextNote)
+        .max_by_key(|e| e.created_at)
+        .map(|e| e.id.to_hex())
+        .expect("bob's post");
+    out.push(sign(
+        &alice,
+        Kind::from(31871),
+        "Asking Bob where this number came from.",
+        vec![
+            t(&["d", "bob-newest"]),
+            t(&["e", &bobs_newest]),
+            t(&["s", "verifying"]),
+        ],
+        now - 60,
     ));
     // Alice pins her third post (NIP-51 kind 10001).
     out.push(sign(

@@ -45,15 +45,18 @@ pub enum FeedType {
     Photos,
     Videos,
     Polls,
+    /// Kind 31871 attestations (#40, desktop D171).
+    Attestations,
 }
 
 impl FeedType {
-    const ALL: [FeedType; 5] = [
+    const ALL: [FeedType; 6] = [
         FeedType::Notes,
         FeedType::Articles,
         FeedType::Photos,
         FeedType::Videos,
         FeedType::Polls,
+        FeedType::Attestations,
     ];
 
     fn key(self) -> &'static str {
@@ -63,6 +66,7 @@ impl FeedType {
             FeedType::Photos => "photos",
             FeedType::Videos => "videos",
             FeedType::Polls => "polls",
+            FeedType::Attestations => "attestations",
         }
     }
 
@@ -73,6 +77,7 @@ impl FeedType {
             FeedType::Photos => "Photos",
             FeedType::Videos => "Videos",
             FeedType::Polls => "Polls",
+            FeedType::Attestations => "Attestations",
         }
     }
 
@@ -90,6 +95,7 @@ impl FeedType {
             FeedType::Photos => &[20],
             FeedType::Videos => &[21, 22],
             FeedType::Polls => &[1068],
+            FeedType::Attestations => &[31871],
         };
         kinds.iter().map(|k| Kind::Custom(*k)).collect()
     }

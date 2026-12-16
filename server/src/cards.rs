@@ -18,7 +18,8 @@ use maud::{Markup, html};
 use nostr::prelude::*;
 use satori_core::manager::Profile;
 use satori_core::nip::{
-    article, calendar, classified, comment, fields, goal, highlight, podcast, poll, repo, wiki,
+    article, attestation, calendar, classified, comment, fields, goal, highlight, podcast, poll,
+    repo, wiki,
 };
 
 use crate::markdown;
@@ -52,6 +53,7 @@ pub fn body(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) ->
         30817 => custom_nip(ev, profiles, place),
         30818 => wiki_card(ev, profiles, place),
         31922 | 31923 => calendar_card(ev, profiles, place),
+        31871 => attestation_card(ev, profiles, place),
         _ => match fields::alt_description(ev) {
             Some(alt) => html! {
                 p class="kicker" { "Kind " (kind) }
@@ -198,6 +200,7 @@ pub fn comment_context(ev: &Event) -> Markup {
         Some(20) => "a picture",
         Some(21 | 22 | 34235 | 34236) => "a video",
         Some(1068) => "a poll",
+        Some(31871) => "an attestation",
         Some(30818) => "a wiki page",
         Some(31922) | Some(31923) => "an event",
         Some(1111) => "a comment",
@@ -543,6 +546,109 @@ fn highlight_card(ev: &Event, profiles: &HashMap<PublicKey, Profile>) -> Markup 
             }
             _ => {}
         }
+    }
+}
+
+/// What the trust graph says about a person, as a chip's words (desktop
+/// D41's vocabulary). Unknown says nothing: the graph declining to answer
+/// is not a judgment.
+pub fn trust_label(pk: &PublicKey) -> Option<&'static str> {
+    use satori_core::wot::Verdict;
+    match satori_core::wot::verdict(pk) {
+        Verdict::Follow => Some("You follow"),
+        Verdict::Trusted => Some("In your network"),
+        Verdict::NotInNetwork => Some("Not in your network"),
+        Verdict::SelfUser | Verdict::Unknown => None,
+    }
+}
+
+/// The class that colors an attestation's status. The words say it too.
+pub fn status_class(status: attestation::Status) -> &'static str {
+    match status {
+        attestation::Status::Valid => "att-valid",
+        attestation::Status::Invalid => "att-invalid",
+        attestation::Status::Verifying => "att-verifying",
+        attestation::Status::Revoked | attestation::Status::Unknown => "att-quiet",
+    }
+}
+
+/// The shield beside a status: a check, a cross, or a mark for "not
+/// settled". Decoration: the words carry the status.
+pub fn shield(status: attestation::Status) -> Markup {
+    let inner = match status {
+        attestation::Status::Valid => "M8.8 12l2.2 2.2 4.3-4.6",
+        attestation::Status::Invalid | attestation::Status::Revoked => "M9.5 9.5l5 5M14.5 9.5l-5 5",
+        attestation::Status::Verifying | attestation::Status::Unknown => "M12 8.5v4M12 15v.6",
+    };
+    html! {
+        svg class="icon" viewBox="0 0 24 24" aria-hidden="true" {
+            path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" {}
+            path d=(inner) {}
+        }
+    }
+}
+
+/// A plain shield: the profile panel's mark.
+pub fn shield_plain() -> Markup {
+    html! {
+        svg class="icon" viewBox="0 0 24 24" aria-hidden="true" {
+            path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z" {}
+        }
+    }
+}
+
+/// An attestation (#40, desktop D171): the issuer's stated status, whose
+/// claim it is and where they sit in your network, the validity window,
+/// what was attested (a quoted post, or the person), and the issuer's
+/// reason. Satori checks nothing, and the card says so.
+fn attestation_card(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) -> Markup {
+    let Some(a) = attestation::parse(ev) else {
+        return meta("This attestation can't be read.");
+    };
+    let mine = satori_core::wot::verdict(&ev.pubkey) == satori_core::wot::Verdict::SelfUser;
+    let claim = if mine {
+        "Your claim. Satori hasn't checked it.".to_string()
+    } else if profiles.contains_key(&ev.pubkey) {
+        format!(
+            "{}'s claim. Satori hasn't checked it.",
+            render::name(&ev.pubkey, profiles)
+        )
+    } else {
+        "Their claim. Satori hasn't checked it.".to_string()
+    };
+    let date = |t: u64| render::date(Timestamp::from(t));
+    let window = match (a.valid_from, a.valid_to) {
+        (Some(f), Some(t)) => Some(format!("Valid {} to {}", date(f), date(t))),
+        (Some(f), None) => Some(format!("Valid from {}", date(f))),
+        (None, Some(t)) => Some(format!("Valid until {}", date(t))),
+        (None, None) => None,
+    };
+    html! {
+        p class={ "att-status " (status_class(a.status)) } {
+            (shield(a.status)) "Attestation: " (a.status.label())
+        }
+        p class="att-claim card-meta" {
+            (claim)
+            @if let Some(l) = trust_label(&ev.pubkey) { " " span class="trust-chip" { (l) } }
+        }
+        @if let Some(w) = window { (meta(&w)) }
+        @match &a.target {
+            Some(attestation::Target::Person(pk)) => {
+                p class="att-person" { a href={ "/p/" (render::npub(pk)) } { "About " (render::name(pk, profiles)) } }
+            }
+            Some(t) => {
+                @if let Some(bech) = t.bech32() {
+                    @if place == Place::Embed {
+                        @let page = if bech.starts_with("naddr1") { format!("/a/{bech}") } else { format!("/e/{bech}") };
+                        p class="card-meta" { a href=(page) { "The attested post" } }
+                    } @else {
+                        (quote_slot(&bech))
+                    }
+                }
+            }
+            None => (meta("Names no post or person.")),
+        }
+        @if !a.note.is_empty() { div class="content" { (render::content(&a.note, profiles)) } }
     }
 }
 

@@ -273,10 +273,13 @@ pub async fn goal_piece(
 /// A post named by note, nevent or naddr.
 async fn resolve(app: &App, id: &str) -> Option<Event> {
     if let Ok(c) = Nip19Coordinate::from_bech32(id) {
-        let mut rx = app.core.event_by_address(
+        // The naddr's relay hints are asked first: an attestation is
+        // often kept only on the relay its link names.
+        let mut rx = app.core.event_by_address_hinted(
             u16::from(c.coordinate.kind),
             c.coordinate.public_key,
             c.coordinate.identifier.clone(),
+            c.relays.iter().map(|r| r.to_string()).collect(),
         );
         return tokio::time::timeout(WAIT, async {
             while let Some(m) = rx.recv().await {

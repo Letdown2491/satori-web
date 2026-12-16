@@ -174,6 +174,11 @@ pub fn card(
 /// "Replying to Alice and 2 others" (design.md, Reply context): the names
 /// open profiles, the line opens the parent.
 fn replying_to(ev: &Event, profiles: &HashMap<PublicKey, Profile>) -> Markup {
+    // Replies are a kind-1 concern (desktop's reply_context): other kinds'
+    // `e` tags are references, such as an attestation's subject (#40).
+    if ev.kind != Kind::TextNote {
+        return html! {};
+    }
     let Some((parent, _)) = satori_core::nip::nip10::reply_parent(ev) else {
         return html! {};
     };

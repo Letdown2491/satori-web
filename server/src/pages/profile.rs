@@ -193,6 +193,137 @@ pub async fn posts_fragment(State(app): State<Shared>, Path(id): Path<String>) -
     shell::fragment(posts(&app, pk, true).await)
 }
 
+/// How long the attestations panel waits on relays.
+const ATTESTATIONS_READ: Duration = Duration::from_secs(6);
+/// Rows the panel shows from your network, and from everyone else.
+const NETWORK_ROWS: usize = 3;
+const OTHER_ROWS: usize = 5;
+
+/// GET /p/{id}/attestations: what people say about them (#40, desktop
+/// D171), those in your network first. As a fragment it fills the
+/// profile's slot; without JavaScript it is a page of its own.
+pub async fn attestations_fragment(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    let Some(pk) = parse_person(&id) else {
+        return not_found();
+    };
+    // The core sends the store's answer first and the relays' after it:
+    // the latest one in before the deadline is the one shown.
+    let mut rx = app.core.attestations_about(pk);
+    let until = tokio::time::Instant::now() + ATTESTATIONS_READ;
+    let (mut found, mut people) = (Vec::new(), Vec::new());
+    while let Ok(Some(m)) = tokio::time::timeout_at(until, rx.recv()).await {
+        if let satori_core::manager::FeedEvent::Attestations(f, p) = m {
+            (found, people) = (f, p);
+        }
+    }
+    let mut profiles: HashMap<PublicKey, Profile> =
+        people.into_iter().map(|p| (p.pubkey, p)).collect();
+    if let Some(p) = app.core.profile_of(&pk) {
+        profiles.insert(pk, p);
+    }
+    let panel = attestation_panel(pk, &found, &profiles);
+    // A boosted link targets the body and wants the whole page.
+    if shell::is_fragment_request(&headers) {
+        return shell::fragment(panel);
+    }
+    let name = render::name(&pk, &profiles);
+    let body = html! {
+        h1 class="page-title" { "About " (name) }
+        @if found.is_empty() {
+            p class="state" { "No one has said anything about " (name) " that Satori could find." }
+        } @else {
+            (panel)
+        }
+        p { a href={ "/p/" (render::npub(&pk)) } { "Back to " (name) } }
+    };
+    shell::page(&app, &format!("About {name}"), Nav::None, body)
+}
+
+/// The panel: a title that says what your network claims, the rows, and
+/// the rest folded behind a checkbox (works without JavaScript). Unknown
+/// never reads as outside, so the rest are "others". Nothing at all when
+/// no one has said anything.
+fn attestation_panel(
+    pk: PublicKey,
+    found: &[Event],
+    profiles: &HashMap<PublicKey, Profile>,
+) -> Markup {
+    use satori_core::nip::attestation;
+    use satori_core::wot::Verdict;
+    if found.is_empty() {
+        return html! { div id="attestations" {} };
+    }
+    let (network, others): (Vec<&Event>, Vec<&Event>) = found.iter().partition(|ev| {
+        matches!(
+            satori_core::wot::verdict(&ev.pubkey),
+            Verdict::SelfUser | Verdict::Follow | Verdict::Trusted
+        )
+    });
+    let name = render::name(&pk, profiles);
+    let sum = attestation::summary(network.iter().copied());
+    let title = match (sum.attestations, sum.people) {
+        (0, _) => format!("Attestations about {name}"),
+        (_, 1) if sum.all_valid => format!("1 person in your network vouches for {name}"),
+        (_, n) if sum.all_valid => format!("{n} people in your network vouch for {name}"),
+        (1, _) => format!("1 attestation about {name} from your network"),
+        (n, _) => format!("{n} attestations about {name} from your network"),
+    };
+    let row = |ev: &Event| -> Markup {
+        let Some(a) = attestation::parse(ev) else {
+            return html! {};
+        };
+        let note = satori_core::manager::plain_snippet(&a.note, 160);
+        html! {
+            li {
+                a class="att-row" href={ "/e/" (post::note_id(&ev.id)) } {
+                    span class="att-row-head" {
+                        strong { (render::name(&ev.pubkey, profiles)) }
+                        " "
+                        span class={ "att-status-word " (crate::cards::status_class(a.status)) } { (a.status.label()) }
+                        " "
+                        span class="att-meta" { (render::age(ev.created_at)) }
+                        @if let Some(l) = crate::cards::trust_label(&ev.pubkey) { " " span class="trust-chip" { (l) } }
+                    }
+                    @if !note.is_empty() { span class="att-row-note" { (note) } }
+                }
+            }
+        }
+    };
+    let fold = format!("att-more-{}", &pk.to_hex()[..12]);
+    html! {
+        section id="attestations" class="att-panel" aria-label={ "Attestations about " (name) } {
+            div class="att-panel-head" {
+                (crate::cards::shield_plain())
+                div {
+                    p class="att-panel-title" { (title) }
+                    p class="att-meta" { "Their claims. Satori hasn't checked them." }
+                }
+            }
+            @if !network.is_empty() {
+                ul class="att-rows" { @for ev in network.iter().take(NETWORK_ROWS) { (row(ev)) } }
+            }
+            @if network.len() > NETWORK_ROWS {
+                p class="att-more-line" { "and " (network.len() - NETWORK_ROWS) " more from your network" }
+            }
+            @if !others.is_empty() {
+                div class="fold att-fold" {
+                    input type="checkbox" class="fold-toggle visually-hidden" id=(fold);
+                    label for=(fold) class="att-more-line" {
+                        @if others.len() == 1 { "1 more from someone else" } @else { (others.len()) " more from others" }
+                        span class="att-show" aria-hidden="true" { "Show" }
+                        span class="att-hide" aria-hidden="true" { "Hide" }
+                    }
+                    ul class="att-rows att-others" { @for ev in others.iter().take(OTHER_ROWS) { (row(ev)) } }
+                }
+            }
+        }
+    }
+}
+
 /// Their pinned list, then its posts: two relay reads, one after the other.
 const PINNED_READ: Duration = Duration::from_secs(9);
 
@@ -228,6 +359,11 @@ async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
             (header(app, pk, profile.as_ref(), &named, &targets, muted, true))
         }
         div id="posts" {
+            // What people say about them (#40): asked now that their
+            // newest posts are stored, so it can name them.
+            div id="attestations" h-get={ (link) "/attestations" } h-trigger="load" h-target="#attestations" h-swap="outer" h-push-url="false" {
+                noscript { p class="card-meta" { a href={ (link) "/attestations" } { "What people say about them" } } }
+            }
             @if !pinned.notes.is_empty() {
                 section class="pinned" aria-label="Pinned posts" {
                     h2 class="section-label" { "Pinned" }

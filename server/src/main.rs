@@ -122,6 +122,10 @@ fn main() {
             get(pages::edit_profile::page).post(pages::edit_profile::save),
         )
         .route("/p/{id}/posts", get(pages::profile::posts_fragment))
+        .route(
+            "/p/{id}/attestations",
+            get(pages::profile::attestations_fragment),
+        )
         .route("/p/{id}/copy/{what}", get(pages::profile::copy_page))
         .route("/p/{id}/follow", post(pages::profile::follow))
         .route("/p/{id}/mute", post(pages::profile::mute))

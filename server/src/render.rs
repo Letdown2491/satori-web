@@ -307,6 +307,7 @@ fn mention(id: &str, profiles: &HashMap<PublicKey, Profile>) -> Option<Markup> {
             30817 => "a custom NIP",
             31922 | 31923 => "an event",
             30402 => "a listing",
+            31871 => "an attestation",
             _ => "a post",
         };
         return Some(html! { a href={ "/a/" (id) } { (what) } });

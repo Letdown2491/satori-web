@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Attestations: what people on Nostr claim about a post or a person, shown as their claim, never as Satori's (#40).
+
+### Added
+
+- **Attestation cards.** An attestation (kind 31871, as Attestr and others publish them) shows its status in words and a shield (Valid, Invalid, Revoked or Verifying), "Bob's claim. Satori hasn't checked it." with where Bob sits in your network, the dates it is valid between, the post it is about as a quote or a link to the person, and Bob's reason. Satori checks nothing itself, and the card says so.
+- **An Attestations tab** on Home, after Polls.
+- **What people say about someone**, on their profile under the about text: "2 people in your network vouch for Alice", up to three of their attestations, and the rest behind "3 more from others" with Show and Hide. It counts people, not attestations, and it only appears when someone has said something. It asks the relays the profile already uses, and works without JavaScript.
+- **Attestr links open in Satori.** An `naddr` link now tries the relay it names first, then the author's relays, so attestations kept only on their own relay open.
+
+### Fixed
+
+- **Only notes are replies.** A card of another kind that names a post, such as an attestation, no longer says "Replying to".
+
 ## [0.10.0] - 2026-12-12
 
 Satori for the web looks and works like Satori for desktop, following the design the apps share.

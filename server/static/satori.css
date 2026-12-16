@@ -696,6 +696,38 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
     font: calc(var(--body) * 1.06)/1.5 "Source Serif 4", Georgia, serif; white-space: pre-wrap; }
 .highlight mark { background: none; color: var(--ink); }
 
+/* Attestations (#40): the issuer's stated status in words and a shield,
+   a claim line with the issuer's trust chip, and the profile's panel. */
+.att-status { display: flex; align-items: center; gap: 6px; margin: 4px 0 0; font-weight: 600; font-size: calc(var(--body) * 0.94); }
+.att-status .icon { width: 20px; height: 20px; }
+.att-valid { color: var(--ok); } .att-invalid { color: var(--error); } .att-verifying { color: var(--warn); } .att-quiet { color: var(--muted); }
+.trust-chip { display: inline-block; padding: 1px 8px; border: 1px solid var(--hairline); border-radius: 999px; background: var(--washi);
+    font-size: max(12px, calc(var(--body) * 0.8)); color: var(--muted); white-space: nowrap; }
+.att-person { margin: 6px 0 0; }
+.att-person a { color: var(--ink); text-decoration: underline; }
+.att-panel { margin: 12px 0 4px; border: 1px solid var(--hairline); border-radius: 8px; background: var(--panel); }
+.att-panel-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+.att-panel-head .icon { color: var(--muted); }
+.att-panel-head p { margin: 0; }
+.att-panel-title { font-weight: 600; }
+.att-rows { list-style: none; margin: 0; padding: 0; }
+.att-row { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-top: 1px solid var(--hairline); color: var(--ink); text-decoration: none; }
+.att-row:hover { background: var(--washi); }
+.att-row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: calc(var(--body) * 0.94); }
+.att-status-word { font-weight: 600; }
+.att-row-note { font-size: calc(var(--body) * 0.94); overflow-wrap: anywhere; }
+.att-more-line { display: flex; justify-content: space-between; margin: 0; padding: 8px 12px; border-top: 1px solid var(--hairline);
+    font-size: calc(var(--body) * 0.88); color: var(--muted); }
+label.att-more-line { cursor: pointer; }
+.att-show { color: var(--vermilion); }
+.att-others { display: none; }
+.att-fold .fold-toggle:checked ~ .att-others { display: block; }
+.att-hide { display: none; color: var(--vermilion); }
+.att-fold .fold-toggle:checked ~ .att-more-line .att-show { display: none; }
+.att-fold .fold-toggle:checked ~ .att-more-line .att-hide { display: inline; }
+.att-meta { margin: 0; font-size: calc(var(--body) * 0.88); color: var(--muted); }
+.att-fold .fold-toggle:focus-visible ~ .att-more-line { outline: 2px solid var(--vermilion); outline-offset: -2px; }
+
 /* Polls: options as rows; results as bars behind the labels. */
 .poll { margin-top: 8px; max-width: 480px; }
 .poll fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
