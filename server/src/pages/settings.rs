@@ -241,19 +241,7 @@ pub async fn page(State(app): State<Shared>) -> Response {
 
             section aria-labelledby="s-feed" {
                 h2 id="s-feed" class="settings-group" { "Feed" }
-                h3 class="settings-label" { "Muted accounts" }
-                @if muted.is_empty() {
-                    p class="settings-hint pad" { "None yet. Mute someone from the ⋮ menu on their profile." }
-                }
-                @for pk in &muted {
-                    div class="settings-row" {
-                        a href={ "/p/" (render::npub(pk)) } { (render::name(pk, &profiles)) }
-                        form method="post" action="/settings/unmute" {
-                            input type="hidden" name="who" value=(pk.to_hex());
-                            button class="quiet" { "Unmute" }
-                        }
-                    }
-                }
+                p class="settings-hint pad" { "Muted accounts are on the " a href="/network?tab=muted" { "Network" } " page." }
                 (rules("Muted words", "word", &words, "A word or phrase"))
                 (rules("Muted hashtags", "hashtag", &hashtags, "#hashtag"))
                 h3 class="settings-label" { "Home" }
@@ -424,34 +412,6 @@ fn back(app: &App, outcome: Outcome, done: String, what: &str) -> Response {
         | Outcome::Uploaded { .. } => {}
     }
     shell::whole_page(Redirect::to("/settings").into_response(), "/settings")
-}
-
-#[derive(Deserialize)]
-pub struct UnmuteForm {
-    who: String,
-}
-
-pub async fn unmute(State(app): State<Shared>, Form(f): Form<UnmuteForm>) -> Response {
-    let Ok(pk) = PublicKey::parse(&f.who) else {
-        app.flash(Flash::Error("That isn't an account.".into()));
-        return shell::whole_page(Redirect::to("/settings").into_response(), "/settings");
-    };
-    let name = app
-        .core
-        .profile_of(&pk)
-        .map(|p| p.display())
-        .filter(|n| !n.is_empty())
-        .unwrap_or_else(|| render::short_key(&pk));
-    let rx = app.core.set_muted(pk, false);
-    let render: signer::Render = Box::new(move |app, outcome| {
-        back(
-            app,
-            outcome,
-            format!("You unmuted {name}."),
-            &format!("unmute {name}"),
-        )
-    });
-    signer::publish(&app, rx, render).await
 }
 
 #[derive(Deserialize)]

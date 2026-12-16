@@ -9,6 +9,7 @@ pub mod kinds;
 pub mod library;
 pub mod login;
 pub mod messages;
+pub mod network;
 pub mod notifications;
 pub mod post;
 pub mod post_menu;

@@ -627,6 +627,13 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 /* A person found: one line, as desktop's. */
 .person { display: flex; gap: 8px; align-items: center; padding: 6px 16px; color: inherit; text-decoration: none; min-width: 0; }
 .person:hover { background: var(--panel); }
+/* Network (#39): each person with their buttons on the right. */
+.network-row { display: flex; align-items: center; gap: 8px; padding-right: 12px; border-bottom: 1px solid var(--hairline); }
+.network-row .person { flex: 1; padding-top: 10px; padding-bottom: 10px; }
+.network-row:hover { background: var(--panel); }
+.network-row .person:hover { background: none; }
+.network-actions { display: flex; flex: none; gap: 4px; }
+.network-actions form { display: contents; }
 .person-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .person-address { min-width: 0; color: var(--muted); font-size: calc(var(--body) * 0.88); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .search-note { margin: 0; padding: 10px 16px 4px; color: var(--muted); font-size: calc(var(--body) * 0.81); }

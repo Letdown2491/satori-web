@@ -167,6 +167,7 @@ pub fn page_with_heading(
                 a role="menuitem" href="/lists" { "Lists" }
                 a role="menuitem" href="/drafts" { "Drafts" }
                 a role="menuitem" href="/wallet" { "Wallet" }
+                a role="menuitem" href="/network" { "Network" }
                 hr;
                 a role="menuitem" href="/settings" { "Settings" }
                 hr;

@@ -98,7 +98,9 @@ fn main() {
             post(pages::settings::search_relays),
         )
         .route("/settings", get(pages::settings::page))
-        .route("/settings/unmute", post(pages::settings::unmute))
+        .route("/network", get(pages::network::page))
+        .route("/network/follow", post(pages::network::follow))
+        .route("/network/mute", post(pages::network::mute))
         .route("/settings/mute-rule", post(pages::settings::mute_rule))
         .route("/settings/theme", post(pages::settings::set_theme))
         .route("/settings/new-posts", post(pages::settings::set_new_posts))
