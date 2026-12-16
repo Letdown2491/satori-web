@@ -420,7 +420,7 @@ pub struct AttestrForm {
     on: bool,
 }
 
-/// Settings, Privacy: Attestr's relay for attestations (#40).
+/// Settings, Feed, Trust: Attestr's relay for attestations (#40).
 pub async fn set_attestr_relay(State(app): State<Shared>, Form(f): Form<AttestrForm>) -> Response {
     match update_prefs(|p| p.attestr_relay = f.on) {
         Ok(()) => {

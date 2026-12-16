@@ -6,19 +6,36 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-Attestations: what people on Nostr claim about a post or a person, shown as their claim, never as Satori's (#40).
+## [0.11.0] - 2026-12-16
+
+Attestations, desktop's Settings, columns and composer, and a page for who you follow and mute.
 
 ### Added
 
+- **Settings in tabs** (#32): Feed, Posting, Relays, Wallet, Appearance, Privacy and Data, as on desktop and Android. Wide screens show them as tabs; on phones Settings opens on the list of groups, and Back goes to it. New here: which kinds of posts your feed shows and hiding machine notes, filter patterns, spam signals with the people held back for repeating themselves, the trust and notification switches, the undo window, public bookmarks, your relay list with read and write per relay and how fast each answers, private relays, direct-relay exemptions, zap presets and instant zap, text size from 90% to 150%, list backup and restore, the feed history window, the media cache and a store rebuild. Settings that sync between apps sync from here too.
+- **Columns on wide screens** (#33). The strip's Columns button turns Home into a row of feeds, as on desktop. Each column has its own source menu, type tabs, paging and new posts pill, changes in place, and has a × to close it; the strip's + adds one, up to six. The columns and their sources are kept. Phones have no columns: there the first one is Home.
+- **The composer's tabs** (#36): Post, Photo, Video, Poll and Article, each publishing its own kind. Switching tabs keeps what you've typed, drafts keep their tab, and a blank composer offers "Resume draft" for the newest one. A bar under the field holds + Attach media, GIF, Schedule, Save draft and a vermilion Publish. GIFs come from nostr.build's GIF service, through this server, in builds that have the service's key.
+- **Network** (#39), in your menu: who you follow and who you've muted, with their counts, and Mute, Unmute and Unfollow on each row. The muted accounts list moved here from Settings.
 - **Attestation cards.** An attestation (kind 31871, as Attestr and others publish them) shows its status in words and a shield (Valid, Invalid, Revoked or Verifying), "Bob's claim. Satori hasn't checked it." with where Bob sits in your network (nothing for people you follow), the dates it is valid between, the post it is about as a quote or a link to the person, and Bob's reason. Satori checks nothing itself, and the card says so.
 - **What people say about someone**, on their profile under the about text: "2 people in your network vouch for Alice", up to three of their attestations, and the rest behind "3 more from others" with Show and Hide. It counts people, not attestations, and it only appears when someone has said something. It finds attestations about the person, their profile and their recent posts, and newer versions of each, so a withdrawal that names nothing still replaces what it withdraws. It asks the relays the profile already uses, and works without JavaScript.
 - **Vouch for someone.** A profile's ⋮ menu has "Vouch for Alice…", a page with an optional reason. Later you can withdraw the vouch, or say their key was compromised, which asks you to confirm first because apps like Nevermore warn that person's followers. Each one replaces the last, so everyone who saw your vouch sees the change, and the profile shows your current word on them first. Vouches follow the draft Attestation NIP, so Attestr, Amethyst, Ditto, Feather and Nevermore read them. It works without JavaScript.
-- **Attestr's relay, if you want it.** Settings, Privacy can turn on Attestr's relay, which collects attestations from public relays: profiles look there too and your vouches go there as well. It's off by default, since each profile you open would tell that relay whose attestations you're looking at.
+- **Attestr's relay, if you want it.** Settings, Feed, under Trust, can turn on Attestr's relay, which collects attestations from public relays: profiles look there too and your vouches go there as well. It's off by default, since each profile you open would tell that relay whose attestations you're looking at.
 - **Attestr links open in Satori.** An `naddr` link now tries the relay it names first, then the author's relays, so attestations kept only on their own relay open.
+
+### Changed
+
+- **Built on Satori 0.20.0's core.** Zap notifications and the hidden list name the person who zapped, not the zap service.
 
 ### Fixed
 
+- **Signed actions say how they went again.** Signing with a browser extension hid every answer that came after it, so a post's status line and Undo never showed. This was broken in 0.10.0.
 - **Only notes are replies.** A card of another kind that names a post, such as an attestation, no longer says "Replying to".
+- **Profile buttons fit on phones** (#41): Follow, Message and the menu get their own row under the name instead of squeezing it.
+
+### Security
+
+- **Restoring a backup re-signs only your lists.** A restore signs each event again, so it now takes only follows, mutes, relay lists and bookmarks that are yours and correctly signed. Before, a file that merely claimed your key, or held a profile or a deletion, could have been signed again.
+- **Links from other sites can't change a column.** Changing a column's source is a link, so it now has to come from Satori's own pages, as every form already does.
 
 ## [0.10.0] - 2026-12-12
 
