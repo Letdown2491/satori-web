@@ -553,13 +553,7 @@ fn highlight_card(ev: &Event, profiles: &HashMap<PublicKey, Profile>) -> Markup 
 /// D41's vocabulary). Unknown says nothing: the graph declining to answer
 /// is not a judgment.
 pub fn trust_label(pk: &PublicKey) -> Option<&'static str> {
-    use satori_core::wot::Verdict;
-    match satori_core::wot::verdict(pk) {
-        Verdict::Follow => Some("You follow"),
-        Verdict::Trusted => Some("In your network"),
-        Verdict::NotInNetwork => Some("Not in your network"),
-        Verdict::SelfUser | Verdict::Unknown => None,
-    }
+    satori_core::wot::verdict(pk).chip()
 }
 
 /// The class that colors an attestation's status. The words say it too.

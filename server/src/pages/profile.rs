@@ -253,25 +253,15 @@ fn attestation_panel(
     profiles: &HashMap<PublicKey, Profile>,
 ) -> Markup {
     use satori_core::nip::attestation;
-    use satori_core::wot::Verdict;
     if found.is_empty() {
         return html! { div id="attestations" {} };
     }
-    let (network, others): (Vec<&Event>, Vec<&Event>) = found.iter().partition(|ev| {
-        matches!(
-            satori_core::wot::verdict(&ev.pubkey),
-            Verdict::SelfUser | Verdict::Follow | Verdict::Trusted
-        )
-    });
+    let (network, others): (Vec<&Event>, Vec<&Event>) = found
+        .iter()
+        .partition(|ev| satori_core::wot::verdict(&ev.pubkey).in_network());
     let name = render::name(&pk, profiles);
     let sum = attestation::summary(network.iter().copied());
-    let title = match (sum.attestations, sum.people) {
-        (0, _) => format!("Attestations about {name}"),
-        (_, 1) if sum.all_valid => format!("1 person in your network vouches for {name}"),
-        (_, n) if sum.all_valid => format!("{n} people in your network vouch for {name}"),
-        (1, _) => format!("1 attestation about {name} from your network"),
-        (n, _) => format!("{n} attestations about {name} from your network"),
-    };
+    let title = sum.title(&name);
     let row = |ev: &Event| -> Markup {
         let Some(a) = attestation::parse(ev) else {
             return html! {};
