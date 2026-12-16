@@ -965,14 +965,16 @@ a.draft-snippet:hover { text-decoration: underline; }
 /* --- Narrow screens with large text (design.md, Accessibility: nothing
    clips or overlaps). The menus under a post open from the button row's
    left edge on phones, so a nested reply's menu stays on screen, and the
-   profile's buttons wrap under the avatar when they don't fit. --- */
+   profile's buttons sit on their own row under the name. --- */
 @media (max-width: 599px) {
     .post .actions { position: relative; }
     .post .actions .act-menu { position: static; }
     .post .actions .act-menu .menu { left: 0; right: auto; max-width: 100%; }
     .post .actions .menu.reactions { grid-template-columns: repeat(auto-fill, 40px); width: min(262px, 100%); }
-    .profile-head { flex-wrap: wrap; row-gap: 8px; }
-    .profile-actions { flex-wrap: wrap; margin: 0 0 0 auto; }
+    /* #41: the buttons take their own row under the name, as on
+       Android, so the name and npub keep the width beside the avatar. */
+    .profile-head { flex-wrap: wrap; row-gap: 12px; }
+    .profile-actions { flex: 1 0 100%; flex-wrap: wrap; margin: 0; padding-left: 88px; }
     .pay-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Media clips its corners, so a video's focus ring sits inside them. */
