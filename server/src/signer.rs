@@ -375,7 +375,10 @@ pub fn sign_request(continuation: &str, method: &str, body: &serde_json::Value) 
         "H-Nostr-Method",
         HeaderValue::from_str(method).expect("ascii method"),
     );
-    h.insert("H-Reswap", HeaderValue::from_static("none"));
+    // No placement headers here: hext.js takes every sign request before
+    // helm.js swaps, and helm.js keeps a response's H-Reswap for the
+    // answer hext.js swaps in after signing. A "none" here hid every
+    // signed answer, so a post's status line and Undo never showed.
     res
 }
 
