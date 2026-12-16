@@ -59,6 +59,7 @@ fn main() {
     // server's async context: this reference outlives it, so the core is
     // dropped at the end of main instead.
     let core_outlives_server = Arc::clone(&core);
+    satori_core::nip::attestation::set_use_attestr_relay(pages::settings::prefs().attestr_relay);
     let app = Arc::new(App {
         core,
         owner,
@@ -101,6 +102,10 @@ fn main() {
         .route("/settings/mute-rule", post(pages::settings::mute_rule))
         .route("/settings/theme", post(pages::settings::set_theme))
         .route("/settings/new-posts", post(pages::settings::set_new_posts))
+        .route(
+            "/settings/attestr-relay",
+            post(pages::settings::set_attestr_relay),
+        )
         .route("/notifications/dot", get(pages::notifications::dot))
         .route("/messages", get(pages::messages::page))
         .route("/messages/to", get(pages::messages::to))

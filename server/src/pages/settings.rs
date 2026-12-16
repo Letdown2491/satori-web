@@ -85,6 +85,10 @@ pub struct Prefs {
     /// What that tap sends, in sats.
     #[serde(default = "instant_sats")]
     pub zap_instant_sats: u64,
+    /// Also read attestations from, and publish vouches to, Attestr's
+    /// relay (#40). Off unless turned on: it's a relay you didn't choose.
+    #[serde(default)]
+    pub attestr_relay: bool,
 }
 
 fn on() -> bool {
@@ -104,6 +108,7 @@ impl Default for Prefs {
             zap_presets: Vec::new(),
             zap_instant: on(),
             zap_instant_sats: instant_sats(),
+            attestr_relay: false,
         }
     }
 }
@@ -339,6 +344,20 @@ pub async fn page(State(app): State<Shared>) -> Response {
                         }
                     }
                     button { "Save" }
+                }
+                @let attestr = prefs().attestr_relay;
+                div class="settings-row" {
+                    p {
+                        "Attestr's relay for attestations"
+                        span class="settings-hint" {
+                            @if attestr { " · on. Profiles also look for attestations on relay.attestr.xyz, and your vouches go there too." }
+                            @else { " · off. Turned on, profiles also look for attestations on relay.attestr.xyz, which collects them from public relays, and your vouches go there too. It's a relay you didn't choose: each profile you open tells it whose attestations you're looking at." }
+                        }
+                    }
+                    form method="post" action="/settings/attestr-relay" {
+                        input type="hidden" name="on" value=(if attestr { "false" } else { "true" });
+                        button class="quiet" { @if attestr { "Turn off" } @else { "Turn on" } }
+                    }
                 }
                 p class="settings-hint pad" {
                     @if satori_core::tor::available() {
@@ -632,6 +651,36 @@ pub async fn set_theme(State(app): State<Shared>, Form(f): Form<ThemeForm>) -> R
 #[derive(Deserialize)]
 pub struct NewPostsForm {
     hidden: bool,
+}
+
+#[derive(Deserialize)]
+pub struct AttestrForm {
+    on: bool,
+}
+
+/// Settings, Privacy: Attestr's relay for attestations (#40).
+pub async fn set_attestr_relay(State(app): State<Shared>, Form(f): Form<AttestrForm>) -> Response {
+    match update_prefs(|p| p.attestr_relay = f.on) {
+        Ok(()) => {
+            satori_core::nip::attestation::set_use_attestr_relay(f.on);
+            app.flash(Flash::Ok(
+                if f.on {
+                    "Satori now also uses Attestr's relay for attestations."
+                } else {
+                    "Satori no longer uses Attestr's relay."
+                }
+                .into(),
+            ))
+        }
+        Err(e) => app.flash(Flash::Error(format!(
+            "Couldn't save that. {}",
+            sentence(&e.to_string())
+        ))),
+    }
+    shell::whole_page(
+        Redirect::to("/settings#s-privacy").into_response(),
+        "/settings",
+    )
 }
 
 /// Settings, Feed: "Hide the new posts button". Showing it again also
