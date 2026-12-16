@@ -342,7 +342,6 @@ pub enum Icon {
     Bookmark,
     Dots,
     Mail,
-    Image,
     Search,
     Stream,
     Pen,
@@ -373,9 +372,6 @@ pub fn icon(which: Icon) -> Markup {
         Icon::Pen => "M5 19l.9-3.3L17 4.6 19.4 7 8.8 18.6zM15.4 6.2l2.9 2.9",
         // Desktop's triptych: three pane strokes.
         Icon::Columns => "M5 5v14M12 5v14M19 5v14",
-        Icon::Image => {
-            "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21"
-        }
     };
     html! { svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d=(path) {} } }
 }

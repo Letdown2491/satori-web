@@ -6,6 +6,12 @@
 //!
 //! Times are relative ("in 2 hours"): a browser's date field has no time
 //! zone, and without app JavaScript the server can't learn the reader's.
+//!
+//! A new post has desktop's tabs (#36): Post, Photo, Video, Poll and
+//! Article, each writing its own kind. Switching tabs, searching GIFs and
+//! picking one send the form back to `/new/redraw`, which draws the
+//! composer again with everything typed so far, so they work without
+//! JavaScript and nothing is lost.
 
 use crate::render::sentence;
 use std::time::{Duration, Instant};
@@ -35,14 +41,188 @@ pub struct ComposeQuery {
     quote: Option<String>,
     /// A draft to carry on with (#16), by its handle.
     draft: Option<u64>,
+    /// The tab a new post opens on.
+    tab: Option<String>,
+}
+
+/// The composer's tabs (#36), in desktop's order.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tab {
+    #[default]
+    Post,
+    Photo,
+    Video,
+    Poll,
+    Article,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 5] = [Tab::Post, Tab::Photo, Tab::Video, Tab::Poll, Tab::Article];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Tab::Post => "post",
+            Tab::Photo => "photo",
+            Tab::Video => "video",
+            Tab::Poll => "poll",
+            Tab::Article => "article",
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Tab::Post => "Post",
+            Tab::Photo => "Photo",
+            Tab::Video => "Video",
+            Tab::Poll => "Poll",
+            Tab::Article => "Article",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Tab> {
+        Tab::ALL.into_iter().find(|t| t.key() == s)
+    }
+
+    /// The tab a draft of this shape opens on. A NIP-22 comment has none
+    /// here yet.
+    pub fn of_shape(shape: satori_core::nip::nip37::Shape) -> Option<Tab> {
+        use satori_core::nip::nip37::Shape;
+        match shape {
+            Shape::Note => Some(Tab::Post),
+            Shape::Photo => Some(Tab::Photo),
+            Shape::Video => Some(Tab::Video),
+            Shape::Poll => Some(Tab::Poll),
+            Shape::Article => Some(Tab::Article),
+            Shape::Comment => None,
+        }
+    }
+
+    pub fn shape(self) -> satori_core::nip::nip37::Shape {
+        use satori_core::nip::nip37::Shape;
+        match self {
+            Tab::Post => Shape::Note,
+            Tab::Photo => Shape::Photo,
+            Tab::Video => Shape::Video,
+            Tab::Poll => Shape::Poll,
+            Tab::Article => Shape::Article,
+        }
+    }
+
+    /// Whether the post takes attachments and a schedule: polls and
+    /// articles have their own fields, and the core can't schedule them.
+    fn takes_media(self) -> bool {
+        matches!(self, Tab::Post | Tab::Photo | Tab::Video)
+    }
+}
+
+/// How many options a poll's form offers.
+const POLL_OPTIONS: usize = 6;
+
+/// What the tabs other than Post hold, beside the text.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Fields {
+    pub tab: Tab,
+    pub title: String,
+    pub summary: String,
+    /// An article's cover image, as an address.
+    pub image: String,
+    /// An article's topics, comma separated, as typed.
+    pub topics: String,
+    pub options: Vec<String>,
+    pub multi: bool,
+    /// An article's `d`, kept so publishing a draft again replaces it.
+    pub identifier: String,
+}
+
+impl Fields {
+    pub fn topic_list(&self) -> Vec<String> {
+        self.topics
+            .split(',')
+            .map(|t| t.trim().trim_start_matches('#').to_string())
+            .filter(|t| !t.is_empty())
+            .collect()
+    }
+
+    pub fn option_list(&self) -> Vec<String> {
+        self.options
+            .iter()
+            .map(|o| o.trim().to_string())
+            .filter(|o| !o.is_empty())
+            .collect()
+    }
+}
+
+/// The tab fields as a form sends them, shared by posting, saving a draft
+/// and drawing the composer again.
+#[derive(Deserialize, Default)]
+pub struct TabFields {
+    #[serde(default)]
+    tab: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    summary: String,
+    #[serde(default)]
+    image: String,
+    #[serde(default)]
+    topics: String,
+    #[serde(default)]
+    option1: String,
+    #[serde(default)]
+    option2: String,
+    #[serde(default)]
+    option3: String,
+    #[serde(default)]
+    option4: String,
+    #[serde(default)]
+    option5: String,
+    #[serde(default)]
+    option6: String,
+    multi: Option<String>,
+    #[serde(default)]
+    identifier: String,
+}
+
+impl TabFields {
+    pub fn fields(&self) -> Fields {
+        Fields {
+            tab: Tab::parse(&self.tab).unwrap_or_default(),
+            title: self.title.trim().to_string(),
+            summary: self.summary.trim().to_string(),
+            image: self.image.trim().to_string(),
+            topics: self.topics.trim().to_string(),
+            options: [
+                &self.option1,
+                &self.option2,
+                &self.option3,
+                &self.option4,
+                &self.option5,
+                &self.option6,
+            ]
+            .into_iter()
+            .map(|o| o.trim().to_string())
+            .collect(),
+            multi: self.multi.is_some(),
+            identifier: self.identifier.trim().to_string(),
+        }
+    }
 }
 
 /// What a composer starts with: empty, or a draft's words and files.
 #[derive(Default)]
 pub struct Start {
-    text: String,
-    saved: Option<u64>,
-    attached: Vec<Attachment>,
+    pub(crate) text: String,
+    pub(crate) saved: Option<u64>,
+    pub(crate) attached: Vec<Attachment>,
+    pub(crate) fields: Fields,
+    /// The form's key, when it's drawn again with its attachments.
+    pub(crate) key: Option<String>,
+}
+
+/// The GIF picker, open: what was searched and what came back.
+pub struct Picker {
+    query: String,
+    found: Result<Vec<satori_core::gifs::Gif>, String>,
 }
 
 pub async fn page(State(app): State<Shared>, Query(q): Query<ComposeQuery>) -> Response {
@@ -55,6 +235,8 @@ pub async fn page(State(app): State<Shared>, Query(q): Query<ComposeQuery>) -> R
                     text: o.text,
                     saved: Some(o.handle),
                     attached: o.attached,
+                    fields: o.fields,
+                    key: None,
                 },
             ),
             Err(why) => {
@@ -65,10 +247,39 @@ pub async fn page(State(app): State<Shared>, Query(q): Query<ComposeQuery>) -> R
         None => (
             find(&app, q.reply.as_deref()).await,
             find(&app, q.quote.as_deref()).await,
-            Start::default(),
+            Start {
+                fields: Fields {
+                    tab: q.tab.as_deref().and_then(Tab::parse).unwrap_or_default(),
+                    ..Fields::default()
+                },
+                ..Start::default()
+            },
         ),
     };
     let missing = (q.reply.is_some() && reply.is_none()) || (q.quote.is_some() && quote.is_none());
+    // A blank composer offers the newest draft it could hold.
+    let resume = if q.draft.is_none() {
+        crate::pages::drafts::resume(&app, reply.as_ref(), quote.as_ref())
+    } else {
+        None
+    };
+    compose_page(&app, reply, quote, start, missing, resume, None)
+}
+
+/// The composer page, from a start: fresh, a draft, or the form drawn again.
+fn compose_page(
+    app: &App,
+    reply: Option<Event>,
+    quote: Option<Event>,
+    mut start: Start,
+    missing: bool,
+    resume: Option<u64>,
+    picker: Option<Picker>,
+) -> Response {
+    // Replies and quotes are posts.
+    if reply.is_some() || quote.is_some() {
+        start.fields.tab = Tab::Post;
+    }
     let title = if reply.is_some() {
         "Reply"
     } else if quote.is_some() {
@@ -93,16 +304,16 @@ pub async fn page(State(app): State<Shared>, Query(q): Query<ComposeQuery>) -> R
         @if let Some(ev) = &reply {
             div class="compose-context" { (post::card(ev, &profiles, Place::Thread, None)) }
         }
-        (form(&app, reply.as_ref(), quote.as_ref(), quoted, None, start))
+        (form(app, reply.as_ref(), quote.as_ref(), quoted, None, start, resume, picker))
         // Scheduled posts belong to a new post; a reply stays on its post.
-        @if reply.is_none() && quote.is_none() { (scheduled_list(&app)) }
+        @if reply.is_none() && quote.is_none() { (scheduled_list(app)) }
     };
     let nav = if reply.is_none() && quote.is_none() {
         Nav::NewPost
     } else {
         Nav::None
     };
-    shell::page(&app, title, nav, body)
+    shell::page(app, title, nav, body)
 }
 
 pub async fn find(app: &App, id: Option<&str>) -> Option<Event> {
@@ -115,6 +326,7 @@ pub async fn find(app: &App, id: Option<&str>) -> Option<Event> {
         .flatten()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn form(
     app: &App,
     reply: Option<&Event>,
@@ -122,57 +334,179 @@ fn form(
     quoted: Option<Markup>,
     status: Option<Markup>,
     start: Start,
+    resume: Option<u64>,
+    picker: Option<Picker>,
 ) -> Markup {
-    // A draft's files come back under this composer's own key.
-    let key = new_key();
-    if !start.attached.is_empty() {
+    // A draft's files come back under this composer's own key; a form
+    // drawn again keeps its key, and its files stay under it.
+    let key = start.key.clone().unwrap_or_else(new_key);
+    if start.key.is_none() && !start.attached.is_empty() {
         app.attachments
             .lock()
             .unwrap()
             .insert(key.clone(), start.attached.clone());
     }
-    let placeholder = match (reply, quote) {
-        (Some(_), _) => "Write your reply",
-        (_, Some(_)) => "Add your thoughts",
-        _ => "What's on your mind?",
+    let f = &start.fields;
+    let tab = f.tab;
+    let new_post = reply.is_none() && quote.is_none();
+    let placeholder = match (reply, quote, tab) {
+        (Some(_), _, _) => "Write your reply",
+        (_, Some(_), _) => "Add your thoughts",
+        (_, _, Tab::Post) => "What's on your mind?",
+        (_, _, Tab::Photo | Tab::Video) => "Caption",
+        (_, _, Tab::Poll) => "Ask a question",
+        (_, _, Tab::Article) => "Write your article. Markdown works.",
     };
+    let field_label = match tab {
+        Tab::Poll => "Question",
+        Tab::Article => "Article",
+        _ => placeholder,
+    };
+    let publish = if reply.is_some() { "Reply" } else { "Publish" };
     html! {
-        form id="compose" class="compose" method="post" action="/post" h-target="#compose-status" h-swap="outer" {
+        form id="compose" class={ "compose tab-" (tab.key()) } method="post" action="/post" h-target="#compose-status" h-swap="outer" {
             input type="hidden" name="key" value=(key);
+            input type="hidden" name="tab" value=(tab.key());
             (crate::pages::drafts::handle_field(start.saved, false))
             @if let Some(ev) = reply { input type="hidden" name="reply" value=(ev.id.to_hex()); }
             @if let Some(ev) = quote { input type="hidden" name="quote" value=(ev.id.to_hex()); }
-            label class="visually-hidden" for="content" { (placeholder) }
+            @if !f.identifier.is_empty() { input type="hidden" name="identifier" value=(f.identifier); }
+            // Desktop's tabs, each writing its own kind. A tab carries
+            // what's typed across: it sends the form back to be drawn
+            // again on the other tab.
+            @if new_post {
+                nav class="compose-tabs" aria-label="Kind of post" {
+                    @for t in Tab::ALL {
+                        button type="submit" formaction="/new/redraw" name="to" value={ "tab:" (t.key()) }
+                            aria-current=[(t == tab).then_some("page")] { (t.name()) }
+                    }
+                }
+            }
+            @if let Some(h) = resume {
+                a class="resume-draft" href={ "/new?draft=" (h) } { "Resume draft" }
+            }
+            @match tab {
+                Tab::Photo | Tab::Video => {
+                    div class="compose-line" {
+                        label for="compose-title" { "Title (optional)" }
+                        input id="compose-title" type="text" name="title" value=(f.title) autocomplete="off";
+                    }
+                    p class="compose-hint" {
+                        @if tab == Tab::Photo { "Attach at least one picture. The caption goes in the box below." }
+                        @else { "Attach a video. The caption goes in the box below." }
+                    }
+                }
+                Tab::Article => {
+                    div class="compose-line" {
+                        label for="compose-title" { "Title" }
+                        input id="compose-title" type="text" name="title" value=(f.title) autocomplete="off";
+                    }
+                    div class="compose-line" {
+                        label for="compose-summary" { "Summary (optional)" }
+                        input id="compose-summary" type="text" name="summary" value=(f.summary) autocomplete="off";
+                    }
+                    div class="compose-line" {
+                        label for="compose-image" { "Cover image (optional)" }
+                        input id="compose-image" type="url" name="image" value=(f.image) placeholder="https://" autocomplete="off";
+                    }
+                    div class="compose-line" {
+                        label for="compose-topics" { "Topics (optional, comma separated)" }
+                        input id="compose-topics" type="text" name="topics" value=(f.topics) autocomplete="off";
+                    }
+                }
+                _ => {}
+            }
+            label class={ @if tab == Tab::Poll || tab == Tab::Article { "compose-label" } @else { "visually-hidden" } } for="content" { (field_label) }
             div class="compose-field" {
-                textarea id="content" name="content" rows="6" placeholder=(placeholder)
+                textarea id="content" name="content" rows=(if tab == Tab::Article { 14 } else if tab == Tab::Poll { 3 } else { 6 }) placeholder=(placeholder)
                     h-get="/compose/suggest" h-trigger="input debounce:120ms" h-target="#suggest" h-swap="inner"
                     h-include="#content" h-selection="" h-busy="false" h-combobox="#suggest"
                     aria-autocomplete="list" aria-controls="suggest" { (start.text) }
                 ul id="suggest" class="suggest" role="listbox" aria-label="Suggestions" {}
             }
-            (attachments_region(&start.attached, None, false))
-            @if let Some(q) = quoted { (q) }
-            details class="schedule" {
-                summary { "Schedule" }
-                div class="schedule-fields" {
-                    label for="in_amount" { "Post in" }
-                    input id="in_amount" type="number" name="in_amount" min="1" max="999" inputmode="numeric";
-                    select name="in_unit" aria-label="Unit" {
-                        option value="minutes" { "minutes" }
-                        option value="hours" selected { "hours" }
-                        option value="days" { "days" }
+            @if tab == Tab::Poll {
+                fieldset class="poll-options" {
+                    legend { "Options" }
+                    @for i in 0..POLL_OPTIONS {
+                        @let value = f.options.get(i).map(String::as_str).unwrap_or("");
+                        input type="text" name={ "option" (i + 1) } value=(value) autocomplete="off"
+                            placeholder={ "Option " (i + 1) @if i >= 2 { " (optional)" } }
+                            aria-label={ "Option " (i + 1) };
                     }
-                    button type="submit" name="when" value="later" h-reset { "Schedule" }
+                    label class="poll-multi" {
+                        input type="checkbox" name="multi" value="1" checked[f.multi];
+                        " Let people choose more than one"
+                    }
                 }
             }
-            div class="compose-actions" {
-                (crate::pages::drafts::state_line(if start.saved.is_some() { "Draft" } else { "" }, false))
-                button type="submit" class="quiet" formaction="/draft" name="sync" value="1" { "Save draft" }
-                button type="submit" name="when" value="now" class="primary" h-reset { @if reply.is_some() { "Reply" } @else { "Post" } }
+            @if let Some(q) = quoted { (q) }
+            @if let Some(p) = &picker { (gif_picker(p)) }
+            div class="compose-bar" {
+                @if tab.takes_media() {
+                    (attachments_region(&start.attached, None, false))
+                    @if satori_core::gifs::configured() && picker.is_none() {
+                        button type="submit" class="quiet" formaction="/new/redraw" name="to" value="gifs" { "GIF" }
+                    }
+                    details class="schedule" {
+                        summary { "Schedule" }
+                        div class="schedule-fields" {
+                            label for="in_amount" { "Post in" }
+                            input id="in_amount" type="number" name="in_amount" min="1" max="999" inputmode="numeric";
+                            select name="in_unit" aria-label="Unit" {
+                                option value="minutes" { "minutes" }
+                                option value="hours" selected { "hours" }
+                                option value="days" { "days" }
+                            }
+                            button type="submit" name="when" value="later" h-reset { "Schedule" }
+                        }
+                    }
+                }
+                div class="bar-end" {
+                    (crate::pages::drafts::state_line(if start.saved.is_some() { "Draft" } else { "" }, false))
+                    button type="submit" class="quiet" formaction="/draft" name="sync" value="1" { "Save draft" }
+                    button type="submit" name="when" value="now" class="primary" h-reset { (publish) }
+                }
             }
             (crate::pages::drafts::saver())
         }
         (status.unwrap_or_else(|| html! { div id="compose-status" {} }))
+    }
+}
+
+/// The GIF picker: a search, the starters, the results, and the line
+/// the service asks for. Each result is a button that attaches it.
+fn gif_picker(p: &Picker) -> Markup {
+    use satori_core::gifs;
+    html! {
+        section class="gif-picker" aria-label="GIFs" {
+            div class="gif-search" {
+                label class="visually-hidden" for="gif-q" { "Search GIFs" }
+                input id="gif-q" type="search" name="gif_q" value=(p.query) placeholder="Search GIFs" autocomplete="off";
+                button type="submit" formaction="/new/redraw" name="to" value="gifs" { "Search" }
+                button type="submit" class="quiet" formaction="/new/redraw" name="to" value="gifs-close" aria-label="Close the GIF picker" { "×" }
+            }
+            div class="gif-starters" {
+                @for term in gifs::STARTERS {
+                    button type="submit" class="chip" formaction="/new/redraw" name="to" value={ "gifs:" (term) }
+                        aria-pressed=(if p.query == term { "true" } else { "false" }) { (term) }
+                }
+            }
+            @match &p.found {
+                Ok(list) if list.is_empty() => { p class="settings-hint" { "No GIFs for that." } }
+                Ok(list) => {
+                    div class="gif-grid" {
+                        @for g in list {
+                            button type="submit" formaction="/new/redraw" name="to" value={ "gif:" (g.id) } title=(g.title) {
+                                img src=(render::img_url(&g.previews.small.still, false)) alt=(g.title) loading="lazy"
+                                    width=(g.previews.small.width) height=(g.previews.small.height);
+                            }
+                        }
+                    }
+                }
+                Err(e) => { p class="inline-error" role="alert" { (e) } }
+            }
+            p class="gif-credit" { a href=(gifs::ATTRIBUTION_URL) target="_blank" rel="noopener noreferrer" { (gifs::ATTRIBUTION) } }
+        }
     }
 }
 
@@ -189,6 +523,13 @@ pub struct PostForm {
     when: Option<String>,
     in_amount: Option<String>,
     in_unit: Option<String>,
+    #[serde(flatten)]
+    tabbed: TabFields,
+    /// `/new/redraw`'s errand: `tab:photo`, `gifs`, `gifs:lol`, `gif:ID`.
+    #[serde(default)]
+    to: String,
+    #[serde(default)]
+    gif_q: String,
 }
 
 /// Post, reply or quote; or schedule it.
@@ -205,6 +546,10 @@ pub async fn submit(
         .get(&f.key)
         .cloned()
         .unwrap_or_default();
+    let fields = f.tabbed.fields();
+    if f.reply.is_none() && f.quote.is_none() && fields.tab != Tab::Post {
+        return submit_tab(&app, helm, f, fields, attached).await;
+    }
     let content = with_media(f.content.trim(), &attached);
     if content.is_empty() {
         return answer(&app, helm, Status::Problem("Write something first.".into()));
@@ -231,6 +576,7 @@ pub async fn submit(
         reply.as_ref(),
         quote.as_ref(),
         &attached,
+        &fields,
     );
     if f.when.as_deref() == Some("later") {
         let Some(delay) = delay(f.in_amount.as_deref(), f.in_unit.as_deref()) else {
@@ -274,7 +620,19 @@ pub async fn submit(
     }
     take(&app);
     let rx = app.core.post_note(content, reply, mentions, quote, imetas);
-    let render: signer::Render = Box::new(move |app, outcome| {
+    signer::publish(&app, rx, posted(key, attached, saved, kept, helm)).await
+}
+
+/// What happens once a post is signed: held for its undo window, sent,
+/// or put back in the form when it fails.
+fn posted(
+    key: String,
+    attached: Vec<Attachment>,
+    saved: Option<u64>,
+    kept: satori_core::nip::nip37::Form,
+    helm: bool,
+) -> signer::Render {
+    Box::new(move |app, outcome| {
         let status = match outcome {
             Outcome::Held {
                 token,
@@ -302,8 +660,217 @@ pub async fn submit(
             }
         };
         answer_compose(app, helm, status, &key)
-    });
-    signer::publish(&app, rx, render).await
+    })
+}
+
+/// A photo, video, poll or article: each its own kind (#36).
+async fn submit_tab(
+    app: &Shared,
+    helm: bool,
+    f: PostForm,
+    fields: Fields,
+    attached: Vec<Attachment>,
+) -> Response {
+    let text = f.content.trim().to_string();
+    let key = f.key.clone();
+    let saved: Option<u64> = f.saved.as_deref().and_then(|s| s.parse().ok());
+    let kept = crate::pages::drafts::form_of(app, &text, None, None, &attached, &fields);
+    let imetas: Vec<Vec<String>> = attached.iter().map(|a| a.imeta.clone()).collect();
+    let later = f.when.as_deref() == Some("later");
+    let problem = |s: &str| answer(app, helm, Status::Problem(s.into()));
+    let rx = match fields.tab {
+        Tab::Post => unreachable!("posts take the note path"),
+        Tab::Photo | Tab::Video => {
+            let video = fields.tab == Tab::Video;
+            let fits = attached.iter().filter(|a| a.is_video() == video).count();
+            if fits == 0 {
+                return problem(if video {
+                    "A video post needs a video. Attach one first."
+                } else {
+                    "A photo post needs at least one picture. Attach one first."
+                });
+            }
+            if later {
+                let Some(delay) = delay(f.in_amount.as_deref(), f.in_unit.as_deref()) else {
+                    return problem("Say how long to wait, from 1 minute to 999 days.");
+                };
+                let at = Timestamp::now().as_secs() + delay.as_secs();
+                app.attachments.lock().unwrap().remove(&key);
+                let kind = if video {
+                    satori_core::manager::PostKind::Video
+                } else {
+                    satori_core::manager::PostKind::Photo
+                };
+                let rx = app.core.schedule_note(
+                    fields.title.clone(),
+                    text.clone(),
+                    None,
+                    mentioned(&text),
+                    None,
+                    imetas,
+                    kind,
+                    at,
+                );
+                let render: signer::Render = Box::new(move |app, outcome| match outcome {
+                    Outcome::Scheduled { at } => {
+                        crate::pages::drafts::sent(app, saved, None);
+                        answer_compose(app, helm, Status::Scheduled(at), &key)
+                    }
+                    Outcome::Failed(e) => answer_keeping(
+                        key,
+                        attached,
+                        app,
+                        helm,
+                        Status::Problem(format!("Couldn't schedule it. {}", sentence(&e))),
+                    ),
+                    _ => answer(
+                        app,
+                        helm,
+                        Status::Problem(
+                            "Still scheduling. Check the list below in a moment.".into(),
+                        ),
+                    ),
+                });
+                return signer::schedule(app, rx, render).await;
+            }
+            if video {
+                app.core
+                    .post_video(fields.title.clone(), text, imetas, None)
+            } else {
+                app.core
+                    .post_picture(fields.title.clone(), text, imetas, None)
+            }
+        }
+        Tab::Poll => {
+            let options = fields.option_list();
+            if text.is_empty() || options.len() < 2 {
+                return problem("A poll needs a question and two options.");
+            }
+            app.core.post_poll(text, options, fields.multi, None)
+        }
+        Tab::Article => {
+            if fields.title.is_empty() || text.is_empty() {
+                return problem("An article needs a title and a body.");
+            }
+            app.core
+                .post_article(satori_core::nip::article::ArticleDraft {
+                    title: fields.title.clone(),
+                    summary: fields.summary.clone(),
+                    image: Some(fields.image.clone()).filter(|i| !i.is_empty()),
+                    topics: fields.topic_list(),
+                    body: text,
+                    identifier: fields.identifier.clone(),
+                })
+        }
+    };
+    app.attachments.lock().unwrap().remove(&key);
+    signer::publish(app, rx, posted(key, attached, saved, kept, helm)).await
+}
+
+/// GET results kept for each composer's GIF picker, so a pick names one
+/// by its id and the server attaches what the service sent, not what the
+/// form claims.
+const GIF_PAGE: usize = 24;
+
+/// POST /new/redraw: draw the composer again with what's typed, after a
+/// tab change or a GIF search or pick.
+pub async fn redraw(State(app): State<Shared>, Form(f): Form<PostForm>) -> Response {
+    let mut fields = f.tabbed.fields();
+    let key = if f.key.is_empty() {
+        new_key()
+    } else {
+        f.key.clone()
+    };
+    let mut picker = None;
+    let errand = f.to.as_str();
+    if let Some(t) = errand.strip_prefix("tab:").and_then(Tab::parse) {
+        fields.tab = t;
+    } else if errand == "gifs" || errand.starts_with("gifs:") {
+        let query = errand
+            .strip_prefix("gifs:")
+            .map(str::to_string)
+            .unwrap_or_else(|| f.gif_q.trim().to_string());
+        let query = if query.is_empty() {
+            satori_core::gifs::STARTERS[0].to_string()
+        } else {
+            query
+        };
+        let found = search_gifs(&app, &query).await;
+        if let Ok(list) = &found {
+            let mut kept = app.gif_results.lock().unwrap();
+            if kept.len() >= KEPT_DRAFTS
+                && !kept.contains_key(&key)
+                && let Some(k) = kept.keys().next().cloned()
+            {
+                kept.remove(&k);
+            }
+            kept.insert(key.clone(), list.clone());
+        }
+        picker = Some(Picker { query, found });
+    } else if let Some(id) = errand.strip_prefix("gif:") {
+        let gif = app
+            .gif_results
+            .lock()
+            .unwrap()
+            .get(&key)
+            .and_then(|list| list.iter().find(|g| g.id == id).cloned());
+        match gif {
+            Some(g) => {
+                app.gif_results.lock().unwrap().remove(&key);
+                app.attachments
+                    .lock()
+                    .unwrap()
+                    .entry(key.clone())
+                    .or_default()
+                    .push(Attachment {
+                        url: g.url.clone(),
+                        imeta: satori_core::gifs::imeta_for(&g),
+                    });
+            }
+            None => app.flash(Flash::Error("That GIF is gone. Search again.".into())),
+        }
+    }
+    let attached = app
+        .attachments
+        .lock()
+        .unwrap()
+        .get(&key)
+        .cloned()
+        .unwrap_or_default();
+    let reply = find(&app, f.reply.as_deref()).await;
+    let quote = find(&app, f.quote.as_deref()).await;
+    let tab = fields.tab;
+    let start = Start {
+        text: f.content,
+        saved: f.saved.as_deref().and_then(|s| s.parse().ok()),
+        attached,
+        fields,
+        key: Some(key),
+    };
+    let url = if tab == Tab::Post {
+        "/new".to_string()
+    } else {
+        format!("/new?tab={}", tab.key())
+    };
+    let res = compose_page(&app, reply, quote, start, false, None, picker);
+    shell::whole_page(res, &url)
+}
+
+/// Search the GIF service, said as a sentence when it fails.
+async fn search_gifs(app: &App, q: &str) -> Result<Vec<satori_core::gifs::Gif>, String> {
+    use satori_core::gifs::GifError;
+    let mut rx = app.core.gifs_search(q.to_string());
+    match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+        Ok(Some(Ok(page))) => Ok(page.items.into_iter().take(GIF_PAGE).collect()),
+        Ok(Some(Err(GifError::Validation))) => Ok(Vec::new()),
+        Ok(Some(Err(GifError::RateLimited))) => {
+            Err("Too many searches for now. Try again in a minute.".into())
+        }
+        Ok(Some(Err(GifError::NotRegistered))) => {
+            Err("GIF search isn't available in this build.".into())
+        }
+        _ => Err("GIF search is unavailable right now. Try again in a moment.".into()),
+    }
 }
 
 /// A file attached to a post being written.
@@ -426,8 +993,7 @@ fn attachments_region(attached: &[Attachment], error: Option<&str>, oob: bool) -
                     h-post="/upload" h-trigger="change" h-include="#attach-file, #compose input[name=key]"
                     h-target="#attachments" h-swap="outer" h-indicator="#attachments";
                 label for="attach-file" class="attach-pick" {
-                    (crate::shell::icon(crate::shell::Icon::Image))
-                    span class="attach-idle" { "Add a picture or video" }
+                    span class="attach-idle" { "+ Attach media" }
                     span class="attach-busy" { "Uploading" }
                 }
                 button type="submit" class="attach-send" formaction="/upload" formenctype="multipart/form-data"
@@ -754,7 +1320,7 @@ fn answer(app: &App, helm: bool, status: Status) -> Response {
     }
     // A failed plain submit keeps its page; anything else starts afresh.
     let body = html! {
-        (form(app, None, None, None, Some(status_line(&status)), Start::default()))
+        (form(app, None, None, None, Some(status_line(&status)), Start::default(), None, None))
         (scheduled_list(app))
     };
     shell::page(app, "New post", Nav::NewPost, body)
@@ -999,6 +1565,73 @@ fn before_cursor(text: &str, cursor: usize) -> &str {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_tab_reads_its_fields_as_typed() {
+        let f = TabFields {
+            tab: "poll".into(),
+            option1: " Early ".into(),
+            option2: "".into(),
+            option3: "Late".into(),
+            multi: Some("1".into()),
+            topics: "trains, #rail, ,".into(),
+            ..TabFields::default()
+        }
+        .fields();
+        assert_eq!(f.tab, Tab::Poll);
+        assert_eq!(f.option_list(), ["Early", "Late"]);
+        assert!(f.multi);
+        assert_eq!(f.topic_list(), ["trains", "rail"]);
+        // Anything else is a post.
+        assert_eq!(
+            TabFields {
+                tab: "nope".into(),
+                ..TabFields::default()
+            }
+            .fields()
+            .tab,
+            Tab::Post
+        );
+        for t in Tab::ALL {
+            assert_eq!(Tab::parse(t.key()), Some(t));
+            assert_eq!(Tab::of_shape(t.shape()), Some(t));
+        }
+    }
+
+    #[test]
+    fn a_gif_is_picked_by_its_id_and_shown_through_this_server() {
+        use satori_core::gifs::{Gif, Preview, Previews};
+        let still = |n: &str| Preview {
+            width: 100,
+            height: 80,
+            animated: format!("https://gifs.example/{n}.webp"),
+            still: format!("https://gifs.example/{n}.png"),
+        };
+        let gif = Gif {
+            id: "abc123".into(),
+            url: "https://gifs.example/abc123.gif".into(),
+            width: 400,
+            height: 320,
+            format: "gif".into(),
+            title: "Waving".into(),
+            bytes: None,
+            mp4: String::new(),
+            previews: Previews {
+                small: still("s"),
+                medium: still("m"),
+            },
+        };
+        let html = gif_picker(&Picker {
+            query: "hi".into(),
+            found: Ok(vec![gif]),
+        })
+        .into_string();
+        assert!(html.contains(r#"value="gif:abc123""#));
+        // The tile loads through /img, never straight from the service.
+        assert!(html.contains("src=\"/img?"));
+        assert!(!html.contains("src=\"https://"));
+        assert!(html.contains("GIFs from nostr.build"));
+    }
 
     fn attachment(url: &str) -> Attachment {
         Attachment {

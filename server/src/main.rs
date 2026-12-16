@@ -75,6 +75,7 @@ fn main() {
         notif_seen_before: Default::default(),
         videos: Default::default(),
         attachments: Default::default(),
+        gif_results: Default::default(),
         held_drafts: Default::default(),
         drafts_syncing: Default::default(),
         wallet_pending: Default::default(),
@@ -223,6 +224,7 @@ fn main() {
         .route("/counts", get(pages::post::counts))
         .route("/new", get(pages::compose::page))
         .route("/post", post(pages::compose::submit))
+        .route("/new/redraw", post(pages::compose::redraw))
         // A video may be up to the core's upload cap, 25 MB.
         .route(
             "/upload",

@@ -1131,3 +1131,42 @@ a.draft-snippet:hover { text-decoration: underline; }
     .column-head { position: sticky; top: 0; z-index: 10; background: var(--washi); padding-top: 22px; }
     .column .new-posts { top: 100px; }
 }
+
+/* --- The composer's tabs and bar (#36), as desktop draws them. --- */
+.compose-tabs { display: flex; gap: 4px; margin: -4px -8px 0; flex-wrap: wrap; }
+.compose-tabs button { border: 0; background: none; padding: 6px 10px; border-radius: 8px; color: var(--muted); font: inherit; font-weight: 500; cursor: pointer; }
+.compose-tabs button:hover, .compose-tabs button[aria-current="page"] { color: var(--ink); background: var(--panel); }
+.resume-draft { align-self: flex-start; color: var(--muted); text-decoration: none; font-size: calc(var(--body) * 0.88); }
+.resume-draft:hover { color: var(--vermilion); }
+.compose-line { display: flex; flex-direction: column; gap: 4px; }
+.compose-line label, .compose-label, .poll-options legend { color: var(--muted); font-size: calc(var(--body) * 0.88); }
+.compose-hint { margin: -4px 0 0; color: var(--muted); font-size: calc(var(--body) * 0.88); }
+.compose-label { margin-bottom: -8px; }
+.compose.tab-poll textarea { min-height: 4em; }
+.compose.tab-article textarea { min-height: 20em; }
+.poll-options { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.poll-options legend { padding: 0; margin-bottom: 4px; }
+.poll-multi { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.compose-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; position: relative; }
+.compose-bar .attachments { display: contents; }
+.compose-bar .attached, .compose-bar .inline-error { order: -1; flex-basis: 100%; }
+.compose-bar .attach { margin-left: 0; }
+.compose-bar .attach-pick { margin-left: -10px; }
+.compose-bar > button.quiet, .compose-bar .schedule summary { color: var(--muted); font-size: calc(var(--body) * 0.88); }
+.compose-bar .schedule summary { list-style: none; padding: 6px 10px; border-radius: 8px; }
+.compose-bar .schedule summary::-webkit-details-marker { display: none; }
+.compose-bar .schedule summary:hover, .compose-bar .schedule[open] summary { color: var(--ink); background: var(--panel); }
+.compose-bar .schedule-fields { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; margin: 0; padding: 10px 12px; background: var(--panel); border: 1px solid var(--hairline); border-radius: 8px; }
+.compose-bar .bar-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.gif-picker { border: 1px solid var(--hairline); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+.gif-search { display: flex; gap: 8px; }
+.gif-search input { flex: 1; min-width: 0; }
+.gif-starters { display: flex; flex-wrap: wrap; gap: 6px; }
+.gif-starters .chip { padding: 2px 10px; border-radius: 999px; font-size: calc(var(--body) * 0.88); }
+.gif-starters .chip[aria-pressed="true"] { border-color: var(--vermilion); color: var(--ink); }
+.gif-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px; max-height: 360px; overflow-y: auto; }
+.gif-grid button { padding: 0; border: 0; border-radius: 6px; overflow: hidden; background: var(--panel); cursor: pointer; aspect-ratio: 1; }
+.gif-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gif-grid button:focus-visible { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+.gif-credit { margin: 0; font-size: calc(var(--body) * 0.81); }
+.gif-credit a { color: var(--muted); }

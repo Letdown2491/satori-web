@@ -39,6 +39,8 @@ pub struct App {
     pub videos: crate::media::Videos,
     /// Files attached to posts being written, by the compose form's key.
     pub attachments: Mutex<HashMap<String, Vec<crate::pages::compose::Attachment>>>,
+    /// Each composer's last GIF search, by its key (#36).
+    pub gif_results: Mutex<HashMap<String, Vec<satori_core::gifs::Gif>>>,
     /// What a post in its undo window was, by its hold token: Undo puts
     /// it back in Drafts.
     pub held_drafts: Mutex<HashMap<u64, satori_core::nip::nip37::Form>>,

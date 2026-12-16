@@ -33,16 +33,52 @@ pub fn form_of(
     reply: Option<&Event>,
     quote: Option<&Event>,
     attached: &[Attachment],
+    fields: &compose::Fields,
 ) -> nip37::Form {
     let (shape, context) = app.core.draft_context(reply, quote);
+    // A reply or quote is a post; a new post keeps its tab.
+    let shape = if fields.tab == compose::Tab::Post || reply.is_some() || quote.is_some() {
+        shape
+    } else {
+        fields.tab.shape()
+    };
+    let media = matches!(shape, Shape::Note | Shape::Photo | Shape::Video);
     nip37::Form {
         shape,
         text: text.to_string(),
+        title: fields.title.clone(),
+        summary: fields.summary.clone(),
+        image: fields.image.clone(),
+        topics: fields.topic_list(),
+        identifier: fields.identifier.clone(),
+        options: if shape == Shape::Poll {
+            fields.option_list()
+        } else {
+            Vec::new()
+        },
+        multi: shape == Shape::Poll && fields.multi,
         mentions: compose::mentioned(text),
-        imetas: attached.iter().map(|a| a.imeta.clone()).collect(),
+        imetas: if media {
+            attached.iter().map(|a| a.imeta.clone()).collect()
+        } else {
+            Vec::new()
+        },
         context,
-        ..nip37::Form::default()
     }
+}
+
+/// The newest draft a blank composer could hold, for its "Resume draft":
+/// one replying to and quoting the same posts, already decrypted, and
+/// one this composer can open (desktop's find_resume).
+pub fn resume(app: &App, reply: Option<&Event>, quote: Option<&Event>) -> Option<u64> {
+    let reply = reply.map(|r| r.id.to_hex());
+    let quote = quote.map(|q| q.id);
+    app.core.draft_rows().into_iter().find_map(|row| {
+        let form = row.inner?.form().ok()?;
+        let to = form.reply().map(|r| r.value());
+        (editable(&form) && to == reply && form.quote() == quote && !form.is_blank())
+            .then_some(row.handle)
+    })
 }
 
 /// The composer's hidden field naming its draft, once it has one.
@@ -108,6 +144,8 @@ pub struct SaveForm {
     quote: Option<String>,
     /// Save draft was pressed: sync it now.
     sync: Option<String>,
+    #[serde(flatten)]
+    tabbed: compose::TabFields,
 }
 
 /// POST /draft: keep what the composer holds.
@@ -133,6 +171,7 @@ pub async fn save(
         reply.as_ref(),
         quote.as_ref(),
         &attached,
+        &f.tabbed.fields(),
     );
     let (handle, word) = if form.is_blank() {
         // Emptied: the draft goes too.
@@ -245,8 +284,10 @@ fn label(row: &DraftRow, form: Option<&Result<nip37::Form, String>>) -> &'static
 }
 
 /// Whether this composer can carry on with it: a note, reply or quote.
+/// The drafts this composer can open: every tab's, but not a NIP-22
+/// comment's, which it can't write yet.
 fn editable(form: &nip37::Form) -> bool {
-    form.shape == Shape::Note
+    compose::Tab::of_shape(form.shape).is_some()
 }
 
 fn draft_row(row: &DraftRow) -> Markup {
@@ -333,6 +374,7 @@ pub async fn delete(
 pub struct Opened {
     pub handle: u64,
     pub text: String,
+    pub fields: compose::Fields,
     pub attached: Vec<Attachment>,
     pub reply: Option<Event>,
     pub quote: Option<Event>,
@@ -379,8 +421,19 @@ pub async fn open(app: &App, handle: u64) -> Result<Opened, &'static str> {
         ),
         None => None,
     };
+    let fields = compose::Fields {
+        tab: compose::Tab::of_shape(form.shape).unwrap_or_default(),
+        title: form.title.clone(),
+        summary: form.summary.clone(),
+        image: form.image.clone(),
+        topics: form.topics.join(", "),
+        options: form.options.clone(),
+        multi: form.multi,
+        identifier: form.identifier.clone(),
+    };
     Ok(Opened {
         handle,
+        fields,
         text: form.text,
         attached: form
             .imetas
