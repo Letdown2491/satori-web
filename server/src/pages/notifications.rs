@@ -189,7 +189,7 @@ async fn list(app: &App, q: &NotifQuery) -> Markup {
     let mut profiles: HashMap<PublicKey, Profile> =
         list_profiles.into_iter().map(|p| (p.pubkey, p)).collect();
     let mut actors: Vec<PublicKey> = notes.iter().map(actor).collect();
-    actors.extend(suppressed.iter().map(|s| s.event.pubkey));
+    actors.extend(suppressed.iter().map(|s| actor(&s.event)));
     let missing: Vec<PublicKey> = actors
         .iter()
         .filter(|pk| !profiles.contains_key(pk))
@@ -293,7 +293,7 @@ fn receipts(suppressed: &[SuppressedNotif], profiles: &HashMap<PublicKey, Profil
             ul {
                 @for s in suppressed {
                     li {
-                        a class="name" href={ "/p/" (render::npub(&s.event.pubkey)) } { (render::name(&s.event.pubkey, profiles)) }
+                        a class="name" href={ "/p/" (render::npub(&actor(&s.event))) } { (render::name(&actor(&s.event), profiles)) }
                         span class="verb" { (verb(&s.event, None)) }
                         span class="reason" { (s.reason) }
                         form method="post" action={ "/notifications/show/" (s.event.pubkey.to_hex()) } {
@@ -396,14 +396,10 @@ fn what(ev: &Event) -> What {
     }
 }
 
-/// Who did it: a zap's sender is inside its receipt.
+/// Who did it: a zap's sender is inside its receipt (core's rule, which
+/// muting and the page's profiles use too).
 fn actor(ev: &Event) -> PublicKey {
-    if u16::from(ev.kind) == 9735
-        && let Some(sender) = satori_core::notifications::parse_zap_receipt(ev).sender
-    {
-        return sender;
-    }
-    ev.pubkey
+    satori_core::notifications::actor(ev)
 }
 
 /// The post a notification is about (desktop's notif_parent_id).
