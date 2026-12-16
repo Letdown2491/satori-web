@@ -93,6 +93,10 @@ pub async fn set(
     headers: HeaderMap,
     Query(q): Query<SetQuery>,
 ) -> Response {
+    // A GET, so a link from another site could otherwise change a column.
+    if !crate::auth::same_origin(&headers) {
+        return Redirect::to("/").into_response();
+    }
     let mut feeds = feeds();
     let Some(slot) = feeds.get_mut(q.col) else {
         return Redirect::to("/").into_response();

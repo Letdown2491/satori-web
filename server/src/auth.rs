@@ -231,8 +231,9 @@ fn public(path: &str) -> bool {
     path == "/login" || path.starts_with("/login/") || path.starts_with("/assets/")
 }
 
-/// Same-origin check for anything that changes state.
-fn same_origin(headers: &HeaderMap) -> bool {
+/// Same-origin check for anything that changes state. A GET that saves
+/// something (a column's source) asks it too.
+pub fn same_origin(headers: &HeaderMap) -> bool {
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) {
         let origin_host = origin.split("://").nth(1);

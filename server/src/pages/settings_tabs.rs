@@ -682,11 +682,16 @@ pub async fn set_relays(
         match k.as_str() {
             "seen_read" => seen.0.push(v),
             "seen_write" => seen.1.push(v),
+            // Only relay addresses get into the list, whatever a form says.
             "read" => {
-                read.insert(v);
+                if let Some(url) = crate::pages::relays::relay_url(&v) {
+                    read.insert(url);
+                }
             }
             "write" => {
-                write.insert(v);
+                if let Some(url) = crate::pages::relays::relay_url(&v) {
+                    write.insert(url);
+                }
             }
             "add" if !v.trim().is_empty() => added = Some(v.trim().to_string()),
             "tab" => tab = tab_of(Some(&v)),
@@ -1151,13 +1156,19 @@ pub async fn restore(State(app): State<Shared>, mut form: Multipart) -> Response
         app.flash(Flash::Error("Choose a backup file first.".into()));
         return to(Tab::Data);
     };
-    if serde_json::from_str::<Vec<Event>>(&json).is_err() {
+    let Ok(events) = serde_json::from_str::<Vec<Event>>(&json) else {
         app.flash(Flash::Error(
             "That isn't a Satori backup: it should be a list of signed events.".into(),
         ));
         return to(Tab::Data);
-    }
-    let rx = app.core.import_lists(json);
+    };
+    let Some(lists) = restorable(events, app.core.pubkey()) else {
+        app.flash(Flash::Error(
+            "That backup has none of your lists in it, so nothing was restored.".into(),
+        ));
+        return to(Tab::Data);
+    };
+    let rx = app.core.import_lists(lists);
     let render: signer::Render = Box::new(move |app, outcome| {
         settle(
             app,
@@ -1168,6 +1179,25 @@ pub async fn restore(State(app): State<Shared>, mut form: Multipart) -> Response
         to(Tab::Data)
     });
     signer::publish(&app, rx, render).await
+}
+
+/// The kinds a list backup holds: follows, mutes, relays and bookmarks,
+/// as the export writes them.
+const LIST_KINDS: [u16; 4] = [3, 10000, 10002, 10003];
+
+/// What a restore may sign again: your own lists, signed by you. Restoring
+/// re-signs each event, so a file that merely claims your key, or holds a
+/// profile or a deletion, must not get through. None when nothing's left.
+fn restorable(events: Vec<Event>, me: Option<PublicKey>) -> Option<String> {
+    let me = me?;
+    let kept: Vec<Event> = events
+        .into_iter()
+        .filter(|e| e.pubkey == me && LIST_KINDS.contains(&e.kind.as_u16()) && e.verify().is_ok())
+        .collect();
+    if kept.is_empty() {
+        return None;
+    }
+    serde_json::to_string(&kept).ok()
 }
 
 #[derive(Deserialize)]
@@ -1271,6 +1301,52 @@ mod tests {
             assert_eq!(Tab::parse(t.key()), Some(t));
         }
         assert_eq!(Tab::parse("account"), None);
+    }
+
+    #[test]
+    fn a_restore_signs_again_only_your_own_signed_lists() {
+        use nostr::prelude::*;
+        let me = Keys::generate();
+        let other = Keys::generate();
+        let list = me
+            .sign_event(UnsignedEvent::new(
+                me.public_key(),
+                Timestamp::now(),
+                Kind::ContactList,
+                Vec::<Tag>::new(),
+                "",
+            ))
+            .unwrap();
+        let profile = me
+            .sign_event(UnsignedEvent::new(
+                me.public_key(),
+                Timestamp::now(),
+                Kind::Metadata,
+                Vec::<Tag>::new(),
+                "{}",
+            ))
+            .unwrap();
+        let theirs = other
+            .sign_event(UnsignedEvent::new(
+                other.public_key(),
+                Timestamp::now(),
+                Kind::MuteList,
+                Vec::<Tag>::new(),
+                "",
+            ))
+            .unwrap();
+        // A list that claims my key but isn't signed by it.
+        let mut forged: serde_json::Value = serde_json::to_value(&theirs).unwrap();
+        forged["pubkey"] = me.public_key().to_hex().into();
+        let forged: Event = serde_json::from_value(forged).unwrap();
+        let kept = super::restorable(
+            vec![list.clone(), profile, theirs, forged],
+            Some(me.public_key()),
+        )
+        .unwrap();
+        let kept: Vec<Event> = serde_json::from_str(&kept).unwrap();
+        assert_eq!(kept, vec![list]);
+        assert_eq!(super::restorable(Vec::new(), Some(me.public_key())), None);
     }
 
     #[test]
