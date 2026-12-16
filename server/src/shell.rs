@@ -65,6 +65,20 @@ pub fn whole_page(mut res: Response, url: &str) -> Response {
     res
 }
 
+/// Go to `url` with a fresh page load: helm.js answers `H-Redirect` with
+/// one, and a plain request gets a 303. For what a swapped body would miss:
+/// attributes on the root element, or an anchor to scroll to.
+pub fn load(headers: &axum::http::HeaderMap, url: &str) -> Response {
+    if is_helm_request(headers) {
+        let mut res = ().into_response();
+        if let Ok(v) = HeaderValue::from_str(url) {
+            res.headers_mut().insert("H-Redirect", v);
+        }
+        return res;
+    }
+    axum::response::Redirect::to(url).into_response()
+}
+
 /// Whether helm.js sent the request (it answers `H-Redirect` with a full
 /// page load).
 pub fn is_helm_request(headers: &axum::http::HeaderMap) -> bool {
@@ -165,6 +179,49 @@ pub fn columns_page(app: &App, title: &str, body: Markup) -> Response {
     frame(app, title, Nav::Home, None, "/", body, true)
 }
 
+/// Where a column the strip adds is scrolled to: it arrives marked.
+const FRESH: &str = ".column.fresh instant";
+
+/// The strip's + in columns mode (desktop's add menu, D163): a feed
+/// column, Notifications and Search while they have none, or a feed of a
+/// hashtag or relay typed in.
+fn add_menu(search_pinned: bool, notifs_pinned: bool) -> Markup {
+    html! {
+        details class="add-column" h-dismiss {
+            summary title="Add column" {
+                (icon(Icon::Plus)) span class="visually-hidden" { "Add column" }
+            }
+            div class="menu" role="menu" {
+                form method="post" action="/columns/add" h-scroll=(FRESH) {
+                    input type="hidden" name="kind" value="feed";
+                    button role="menuitem" type="submit" { (icon(Icon::Stream)) "New feed column" }
+                }
+                @if !notifs_pinned {
+                    form method="post" action="/columns/add" h-scroll=(FRESH) {
+                        input type="hidden" name="kind" value="notifications";
+                        button role="menuitem" type="submit" { (icon(Icon::Bell)) "Notifications" }
+                    }
+                }
+                @if !search_pinned {
+                    form method="post" action="/columns/add" h-scroll=(FRESH) {
+                        input type="hidden" name="kind" value="search";
+                        button role="menuitem" type="submit" { (icon(Icon::Search)) "Search" }
+                    }
+                }
+                hr;
+                form method="post" action="/columns/add" class="source-field" h-scroll=(FRESH) {
+                    label for="add-tag" { "Hashtag" }
+                    input id="add-tag" type="text" name="tag" placeholder="#hashtag" autocomplete="off" required;
+                }
+                form method="post" action="/columns/add" class="source-field" h-scroll=(FRESH) {
+                    label for="add-relay" { "Relay" }
+                    input id="add-relay" type="text" name="relay" placeholder="relay.example.com" autocomplete="off" required;
+                }
+            }
+        }
+    }
+}
+
 fn frame(
     app: &App,
     title: &str,
@@ -187,9 +244,26 @@ fn frame(
     let unread =
         nav != Nav::Notifications && app.notif_unread.load(std::sync::atomic::Ordering::SeqCst);
     let dm_unread = app.core.dm_unread();
-    let (columns_on, column_count) = {
-        let p = crate::pages::settings::prefs();
-        (p.columns_on, p.columns.len().max(1))
+    let columns_on = crate::pages::settings::prefs().columns_on;
+    let column_count = if columns_on {
+        crate::pages::columns::count()
+    } else {
+        0
+    };
+    // In columns mode Search and Notifications are columns, so the strip
+    // keeps their buttons only until they have one (desktop's rail).
+    let (search_pinned, notifs_pinned) = if columns_on {
+        crate::pages::columns::pinned()
+    } else {
+        (false, false)
+    };
+    let add_column = |kind: &str, title: &str, glyph: Markup| {
+        html! {
+            form method="post" action="/columns/add" class="strip-form" h-scroll=(FRESH) {
+                input type="hidden" name="kind" value=(kind);
+                button type="submit" title=(title) { (glyph) }
+            }
+        }
     };
     // Desktop's Columns button (D68): first under your avatar while the
     // mode is on, beside New post while it's off.
@@ -235,25 +309,32 @@ fn frame(
                         (you)
                         nav aria-label="Main" {
                             @if columns_on { (columns_button) }
-                            a href="/" title="Home" aria-current=[current(Nav::Home)] {
-                                (icon(Icon::Stream)) span class="visually-hidden" { "Home" }
+                            // No Home in columns mode (D169): the columns are Home.
+                            @if !columns_on {
+                                a href="/" title="Home" aria-current=[current(Nav::Home)] {
+                                    (icon(Icon::Stream)) span class="visually-hidden" { "Home" }
+                                }
                             }
-                            a href="/search" title="Search" aria-current=[current(Nav::Search)] {
-                                (icon(Icon::Search)) span class="visually-hidden" { "Search" }
+                            @if !columns_on {
+                                a href="/search" title="Search" aria-current=[current(Nav::Search)] {
+                                    (icon(Icon::Search)) span class="visually-hidden" { "Search" }
+                                }
+                            } @else if !search_pinned {
+                                (add_column("search", "Search", html! { (icon(Icon::Search)) span class="visually-hidden" { "Search" } }))
                             }
-                            a href="/notifications" title="Notifications" aria-current=[current(Nav::Notifications)] {
-                                (icon(Icon::Bell)) span class="visually-hidden" { "Notifications" } (dot("dot-side", unread, false))
+                            @if !columns_on {
+                                a href="/notifications" title="Notifications" aria-current=[current(Nav::Notifications)] {
+                                    (icon(Icon::Bell)) span class="visually-hidden" { "Notifications" } (dot("dot-side", unread, false))
+                                }
+                            } @else if !notifs_pinned {
+                                (add_column("notifications", "Notifications", html! { (icon(Icon::Bell)) span class="visually-hidden" { "Notifications" } (dot("dot-side", unread, false)) }))
                             }
                             a href="/messages" title="Messages" aria-current=[current(Nav::Messages)] {
                                 (icon(Icon::Mail)) span class="visually-hidden" { "Messages" } (dot("dm-dot-side", dm_unread, false))
                             }
                             @if !columns_on { (columns_button) }
                             @if columns_on && column_count < crate::pages::columns::CAP {
-                                form method="post" action="/columns/add" class="strip-form" {
-                                    button type="submit" title="Add column" {
-                                        (icon(Icon::Plus)) span class="visually-hidden" { "Add column" }
-                                    }
-                                }
+                                (add_menu(search_pinned, notifs_pinned))
                             }
                             a class="new-post" href="/new" title="New post" aria-current=[current(Nav::NewPost)] {
                                 (icon(Icon::Pen)) span class="visually-hidden" { "New post" }

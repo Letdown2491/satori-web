@@ -104,15 +104,7 @@ pub fn to(tab: Tab) -> Response {
 /// page's root element (theme, text size), which swapping the body would
 /// leave as it was.
 pub fn reload(headers: &axum::http::HeaderMap, tab: Tab) -> Response {
-    let url = format!("/settings?tab={}", tab.key());
-    if shell::is_helm_request(headers) {
-        let mut res = ().into_response();
-        if let Ok(v) = HeaderValue::from_str(&url) {
-            res.headers_mut().insert("H-Redirect", v);
-        }
-        return res;
-    }
-    Redirect::to(&url).into_response()
+    shell::load(headers, &format!("/settings?tab={}", tab.key()))
 }
 
 /// The tab a form came from, Feed when it didn't say.

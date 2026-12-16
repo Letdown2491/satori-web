@@ -87,6 +87,9 @@ pub struct NotifQuery {
     window: Option<String>,
     /// One kind of notification, from its chip.
     only: Option<String>,
+    /// Shown in a column: its links change only the column.
+    #[serde(default)]
+    col: bool,
 }
 
 /// Desktop's time windows (views/notifications.rs NotifWindow).
@@ -118,6 +121,8 @@ pub async fn page(
     if q.list && shell::is_fragment_request(&headers) {
         return shell::fragment(list(&app, &q).await);
     }
+    // A column's link opened without JavaScript is the page itself.
+    let q = NotifQuery { col: false, ..q };
     // What counts as new is what came after your last visit.
     let seen_before = satori_core::read_state::load().notif;
     app.core.mark_notifications_seen();
@@ -137,6 +142,36 @@ pub async fn page(
         }
     };
     shell::page(&app, "Notifications", Nav::Notifications, body)
+}
+
+/// Notifications as a column (desktop's, D68): the list loads into it,
+/// and opening it counts as a visit, as opening the page does.
+pub fn column(app: &App) -> Markup {
+    app.notif_seen_before
+        .store(satori_core::read_state::load().notif, Ordering::SeqCst);
+    app.core.mark_notifications_seen();
+    app.notif_unread.store(false, Ordering::SeqCst);
+    let here = "/notifications?window=7d&list=true&col=true";
+    html! {
+        div id="notifs" h-get=(here) h-trigger="load" h-target="#notifs" h-swap="outer" {
+            (render::skeleton("Loading notifications…"))
+            noscript { p class="state" { a href="/notifications" { "Show notifications" } } }
+        }
+    }
+}
+
+/// A link within the list: to the page, or in a column, to the list
+/// alone, swapped into the column.
+fn link(href: &str, col: bool) -> (String, Option<&'static str>, Option<&'static str>) {
+    if col {
+        (
+            format!("{href}&list=true&col=true"),
+            Some("#notifs"),
+            Some("outer"),
+        )
+    } else {
+        (href.to_string(), None, None)
+    }
 }
 
 /// The list: the core's last word within the wait, newest first, split
@@ -217,7 +252,7 @@ async fn list(app: &App, q: &NotifQuery) -> Markup {
         .unwrap_or(notes.len());
     html! {
         div id="notifs" {
-            (strip(win, only, &counts))
+            (strip(win, only, &counts, q.col))
             @if notes.is_empty() {
                 p class="state" {
                     @if only.is_some() || secs < WINDOWS[2].1 { "Nothing in this time." }
@@ -233,7 +268,8 @@ async fn list(app: &App, q: &NotifQuery) -> Markup {
                 @for ev in &notes[split..] { (row(ev, &profiles, &parents, me, &mine)) }
             }
             @if !complete {
-                p class="state quiet" { "More may still be coming in from relays. " a href=(address(win, only)) { "Check again" } }
+                @let (href, target, swap) = link(&address(win, only), q.col);
+                p class="state quiet" { "More may still be coming in from relays. " a href=(href) h-target=[target] h-swap=[swap] { "Check again" } }
             }
             (receipts(&suppressed, &profiles))
         }
@@ -254,7 +290,7 @@ async fn parents(app: &App, ids: Vec<String>) -> HashMap<String, ParentNote> {
 /// The window picker and a chip for each kind of notification in the
 /// window, with its count (desktop's tally strip). A chip filters to its
 /// kind; the chosen one clears it.
-fn strip(win: &str, only: Option<What>, counts: &[usize]) -> Markup {
+fn strip(win: &str, only: Option<What>, counts: &[usize], col: bool) -> Markup {
     html! {
         nav class="notif-strip" aria-label="Filter notifications" {
             details class="notif-window" h-dismiss {
@@ -264,7 +300,8 @@ fn strip(win: &str, only: Option<What>, counts: &[usize]) -> Markup {
                 }
                 div class="menu" role="menu" {
                     @for (label, _) in WINDOWS {
-                        a role="menuitem" href=(address(label, only)) aria-current=[(label == win).then_some("true")] { (label) }
+                        @let (href, target, swap) = link(&address(label, only), col);
+                        a role="menuitem" href=(href) h-target=[target] h-swap=[swap] aria-current=[(label == win).then_some("true")] { (label) }
                     }
                 }
             }
@@ -272,7 +309,8 @@ fn strip(win: &str, only: Option<What>, counts: &[usize]) -> Markup {
                 @let n = counts[w as usize];
                 @if n > 0 || only == Some(w) {
                     @let on = only == Some(w);
-                    a class={ "chip" @if on { " on" } } href=(address(win, (!on).then_some(w))) aria-pressed=(on) {
+                    @let (href, target, swap) = link(&address(win, (!on).then_some(w)), col);
+                    a class={ "chip" @if on { " on" } } href=(href) h-target=[target] h-swap=[swap] aria-pressed=(on) {
                         (w.chip()) " " span class="count" { (n) }
                     }
                 }

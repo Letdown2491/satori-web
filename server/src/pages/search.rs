@@ -40,6 +40,9 @@ pub struct SearchQuery {
     /// Posts (the default) or people, desktop's two tabs.
     #[serde(default)]
     tab: Tab,
+    /// Searched from a column: its links change only the column.
+    #[serde(default)]
+    col: bool,
 }
 
 #[derive(Deserialize, Default, Clone, Copy, PartialEq)]
@@ -68,7 +71,7 @@ pub async fn page(State(app): State<Shared>, Query(sq): Query<SearchQuery>) -> R
     let results = if q.is_empty() {
         None
     } else {
-        Some(results(&app, &q, sq.tab).await)
+        Some(results(&app, &q, sq.tab, false).await)
     };
     let body = html! {
         form id="search-form" class="search-form" method="get" action="/search" role="search" {
@@ -104,7 +107,8 @@ pub async fn live(
 ) -> Response {
     let q = sq.q.trim().to_string();
     if !shell::is_helm_request(&headers) {
-        return Redirect::to(&format!("/search?q={}", urlencode(&q))).into_response();
+        return Redirect::to(&format!("/search?q={}&tab={}", urlencode(&q), sq.tab.key()))
+            .into_response();
     }
     if let Some(to) = address(&q) {
         return shell::fragment(html! {
@@ -114,7 +118,45 @@ pub async fn live(
     if q.chars().count() < LIVE_MIN {
         return shell::fragment(seek());
     }
-    shell::fragment(results(&app, &q, sq.tab).await)
+    shell::fragment(results(&app, &q, sq.tab, sq.col).await)
+}
+
+/// Search as a column (desktop's, D68): the field, and the results under
+/// it, searched in place as you type or press Search.
+pub fn column() -> Markup {
+    html! {
+        form id="search-form-col" class="search-form" method="get" action="/search/results" role="search"
+            h-target="#search-results-col" h-swap="inner" h-push-url="false" {
+            label for="search-q-col" class="visually-hidden" { "Search people and posts" }
+            input id="search-q-col" type="search" name="q" autocomplete="off" placeholder="Search people and posts"
+                h-get="/search/results" h-trigger="input debounce:500ms" h-include="#search-form-col"
+                h-target="#search-results-col" h-swap="inner" h-push-url="false" h-sync="abort"
+                h-indicator="#search-results-col";
+            input type="hidden" name="col" value="true";
+            button type="submit" { "Search" }
+        }
+        div id="search-results-col" class="search-results" aria-live="polite" { (seek()) }
+    }
+}
+
+/// A link to other results: the page, or in a column, the results alone
+/// swapped into it.
+fn results_link(q: &str, tab: Tab, col: bool) -> (String, Option<&'static str>) {
+    if col {
+        (
+            format!(
+                "/search/results?q={}&tab={}&col=true",
+                urlencode(q),
+                tab.key()
+            ),
+            Some("#search-results-col"),
+        )
+    } else {
+        (
+            format!("/search?q={}&tab={}", urlencode(q), tab.key()),
+            None,
+        )
+    }
 }
 
 /// What shows before a search: the filters.
@@ -142,11 +184,12 @@ fn address(q: &str) -> Option<String> {
 
 /// Posts and People, desktop's tabs: links, so they work without
 /// JavaScript, carrying the query.
-fn tabs(q: &str, tab: Tab) -> Markup {
+fn tabs(q: &str, tab: Tab, col: bool) -> Markup {
     html! {
         nav class="feed-types search-tabs" aria-label="Search for" {
             @for t in [Tab::Posts, Tab::People] {
-                a href={ "/search?q=" (urlencode(q)) "&tab=" (t.key()) } aria-current=[(t == tab).then_some("page")] {
+                @let (href, target) = results_link(q, t, col);
+                a href=(href) h-target=[target] h-swap=[target.map(|_| "inner")] aria-current=[(t == tab).then_some("page")] {
                     @match t { Tab::Posts => "Posts", Tab::People => "People" }
                 }
             }
@@ -154,7 +197,7 @@ fn tabs(q: &str, tab: Tab) -> Markup {
     }
 }
 
-async fn results(app: &App, q: &str, tab: Tab) -> Markup {
+async fn results(app: &App, q: &str, tab: Tab, col: bool) -> Markup {
     let mut rx = app.core.find(q.to_string());
     let answer = tokio::time::timeout(DEADLINE, async {
         while let Some(ev) = rx.recv().await {
@@ -183,7 +226,7 @@ async fn results(app: &App, q: &str, tab: Tab) -> Markup {
     }
     let mine = Mine::now(app);
     html! {
-        (tabs(q, tab))
+        (tabs(q, tab, col))
         @match tab {
             Tab::People => {
                 @if people.is_empty() {
@@ -199,7 +242,8 @@ async fn results(app: &App, q: &str, tab: Tab) -> Markup {
                         p class="state" { "No posts found for “" (q) "”." }
                         @if !people.is_empty() {
                             p class="settings-hint" {
-                                a href={ "/search?q=" (urlencode(q)) "&tab=people" } { @if people.len() == 1 { "1 person found" } @else { (people.len()) " people found" } }
+                                @let (href, target) = results_link(q, Tab::People, col);
+                                a href=(href) h-target=[target] h-swap=[target.map(|_| "inner")] { @if people.len() == 1 { "1 person found" } @else { (people.len()) " people found" } }
                             }
                         }
                         p class="settings-hint" { (FILTERS) }

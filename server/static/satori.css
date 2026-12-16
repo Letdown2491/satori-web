@@ -141,6 +141,17 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 80px; }
     .strip nav a.new-post { color: var(--vermilion); }
     .strip .icon { width: 20px; height: 20px; stroke-width: 1.5; }
     .strip .dot { position: absolute; top: 8px; right: 8px; margin: 0; width: 7px; height: 7px; }
+    /* The + in columns mode opens its menu beside the strip. */
+    .add-column { position: relative; }
+    .add-column > summary { list-style: none; cursor: pointer; display: grid; place-items: center; width: 40px; height: 40px;
+        border-radius: 8px; color: var(--muted); }
+    .add-column > summary::-webkit-details-marker { display: none; }
+    .add-column > summary:hover, .add-column[open] > summary { color: var(--ink); background: var(--panel); }
+    .add-column[open] > summary { color: var(--vermilion); }
+    .add-column .menu { position: absolute; left: 48px; top: 0; z-index: 20; width: 240px; background: var(--panel);
+        border: 1px solid var(--hairline); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+    .add-column .menu button { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; padding: 8px 12px; border-radius: 6px; color: var(--ink); }
+    .add-column .menu .icon { width: 18px; height: 18px; color: var(--muted); }
     /* One column, with no side lines. The header has none under it
        either: a page's own tabs carry the line, as desktop's do. */
     .shell .topbar { padding: 22px 16px 10px; border-bottom: 0; }
@@ -1118,7 +1129,8 @@ a.draft-snippet:hover { text-decoration: underline; }
 .column-head h2 { margin: 0; font-size: calc(var(--body) * 1.06); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .column-close { margin: 0; flex: none; }
 .column-close button { font-size: 18px; line-height: 1; padding: 4px 8px; }
-.columns .column:not(:first-child), .columns .column-close { display: none; }
+.columns .column:not(.lead), .columns .column-close { display: none; }
+.column > #notifs, .column > .search-form, .column > .search-results { padding-left: 16px; padding-right: 16px; }
 /* On phones the column names its source, so the top bar needs no title. */
 .columns-mode .topbar h1 { display: none; }
 @media (min-width: 900px) {
@@ -1126,11 +1138,20 @@ a.draft-snippet:hover { text-decoration: underline; }
     .columns-mode .topbar { display: none; }
     .shell.columns-mode main { max-width: none; padding: 0; min-height: 0; }
     .columns { display: flex; height: 100vh; overflow-x: auto; overflow-y: hidden; }
-    .columns .column, .columns .column:not(:first-child) { display: block; flex: 0 0 400px; height: 100vh; overflow-y: auto; border-right: 1px solid var(--hairline); }
+    /* Each column keeps the reading column's 640px, as desktop's do, and
+       the row scrolls instead of squeezing them. */
+    .columns .column, .columns .column:not(.lead) { display: block; flex: 0 0 640px; height: 100vh; overflow-y: auto; border-right: 1px solid var(--hairline); }
+    .columns .column:last-child { border-right: 0; }
+    /* A column just added is washed for a moment (D163). */
+    .columns .column:target, .columns .column.fresh,
+    .columns .column:target .column-head, .columns .column.fresh .column-head { animation: column-fresh 1.5s ease-out; }
     .columns .column-close { display: block; }
     .column-head { position: sticky; top: 0; z-index: 10; background: var(--washi); padding-top: 22px; }
     .column .new-posts { top: 100px; }
 }
+
+@keyframes column-fresh { from { background: var(--panel); } }
+@media (prefers-reduced-motion: reduce) { .columns .column, .columns .column-head { animation: none !important; } }
 
 /* --- The composer's tabs and bar (#36), as desktop draws them. --- */
 .compose-tabs { display: flex; gap: 4px; margin: -4px -8px 0; flex-wrap: wrap; }

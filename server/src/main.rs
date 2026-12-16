@@ -76,6 +76,7 @@ fn main() {
         videos: Default::default(),
         attachments: Default::default(),
         gif_results: Default::default(),
+        fresh_column: Default::default(),
         held_drafts: Default::default(),
         drafts_syncing: Default::default(),
         wallet_pending: Default::default(),

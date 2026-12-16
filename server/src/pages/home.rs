@@ -125,6 +125,16 @@ impl Source {
         }
     }
 
+    /// A hashtag as typed, if it is one.
+    pub(crate) fn hashtag(input: &str) -> Option<Source> {
+        hashtag(input).map(Source::Hashtag)
+    }
+
+    /// A relay as typed, if it is one.
+    pub(crate) fn relay(input: &str) -> Option<Source> {
+        relay_url(input).map(Source::Relay)
+    }
+
     fn from_query(q: &str) -> Option<Source> {
         let (k, v) = q.split_once('=')?;
         let v: String = serde_urlencoded::from_str::<Vec<(String, String)>>(&format!("v={v}"))
@@ -162,6 +172,11 @@ impl Feed {
             source: Source::Follows,
             ty: None,
         }
+    }
+
+    /// A source's feed, every type.
+    pub(crate) fn of(source: Source) -> Self {
+        Feed { source, ty: None }
     }
 
     /// A feed from its query string (`tag=nostr&type=notes`), as columns
