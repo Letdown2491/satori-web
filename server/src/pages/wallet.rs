@@ -205,7 +205,7 @@ fn answer(app: &App, headers: &HeaderMap, back: &str) -> Response {
         return shell::fragment(section(app, from));
     }
     match from {
-        From::Settings => Redirect::to("/settings#s-wallet").into_response(),
+        From::Settings => Redirect::to("/settings?tab=wallet").into_response(),
         From::Wallet => Redirect::to("/wallet").into_response(),
     }
 }

@@ -17,6 +17,7 @@ pub mod profile;
 pub mod relays;
 pub mod search;
 pub mod settings;
+pub mod settings_tabs;
 pub mod thread;
 pub mod wallet;
 pub mod zap;

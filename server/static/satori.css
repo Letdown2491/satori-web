@@ -37,10 +37,14 @@
 }
 
 /* --- Type (design.md, Type): Android's scale on narrow screens (body
-   16), desktop's on wide ones (body 15). Every role is a ratio of it. --- */
-:root { --body: 16px; --body-lh: 23px; }
-@media (min-width: 900px) { :root { --body: 15px; --body-lh: 22px; } }
-:root[data-text="large"] { --body: 18px; --body-lh: 26px; }
+   16), desktop's on wide ones (body 15). Every role is a ratio of it, and
+   Settings, Appearance scales it (data-scale, a percentage; #32). --- */
+:root { --scale: 1; --body: calc(16px * var(--scale)); --body-lh: calc(23px * var(--scale)); }
+@media (min-width: 900px) { :root { --body: calc(15px * var(--scale)); --body-lh: calc(22px * var(--scale)); } }
+:root[data-scale="90"] { --scale: 0.9; }
+:root[data-scale="110"] { --scale: 1.1; }
+:root[data-scale="125"] { --scale: 1.25; }
+:root[data-scale="150"] { --scale: 1.5; }
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
@@ -419,6 +423,10 @@ a.button { display: inline-block; padding: 6px 12px; border-radius: 8px; border:
 .state { padding: 32px 16px; color: var(--muted); text-align: center; }
 .notice { margin: 12px 16px; padding: 10px 12px; border-radius: 8px; background: var(--panel); border: 1px solid var(--hairline); }
 .notice.error { border-color: var(--error); color: var(--ink); }
+/* An error stays in view: after a form low on a long page, the page keeps
+   its place, and the notice at the top would be out of sight. It sits
+   just under the sticky top bar. */
+main > .notice.error { position: sticky; top: calc(var(--body-lh) * 1.5 + 24px); z-index: 9; box-shadow: 0 4px 16px rgb(0 0 0 / 0.18); }
 .notice.ok { border-color: var(--ok); }
 .notice form { display: inline; margin-left: 8px; }
 
@@ -1067,3 +1075,35 @@ a.draft-snippet:hover { text-decoration: underline; }
 .skeleton-row.r1 .bars span:nth-child(2) { width: 78%; } .skeleton-row.r1 .bars span:nth-child(3) { width: 53%; }
 .skeleton-row.r2 .bars span:nth-child(2) { width: 86%; } .skeleton-row.r2 .bars span:nth-child(3) { width: 61%; }
 .skeleton-row.r3 .bars span:nth-child(2) { width: 70%; } .skeleton-row.r3 .bars span:nth-child(3) { width: 45%; }
+
+/* --- Settings tabs (#32): tabs across the top on wide screens, as on
+   desktop; on phones a list of groups, each opening on its own, as on
+   Android. --- */
+.settings-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--hairline); }
+.settings-tabs a { padding: 6px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 500; }
+.settings-tabs a:hover, .settings-tabs a[aria-current="page"] { color: var(--ink); background: var(--panel); }
+.settings-tabs .tab-summary { display: none; }
+.phone-only { display: none; }
+.settings form.switch-row { align-items: center; }
+.settings-value { overflow-wrap: anywhere; }
+.settings section a.button { color: var(--ink); text-decoration: none; }
+.relay-list { padding: 0 0 8px; }
+.relay-table { width: calc(100% - 32px); margin: 4px 16px; border-collapse: collapse; }
+.relay-table th { text-align: left; font-size: calc(var(--body) * 0.81); font-weight: 600; color: var(--muted); padding: 4px 8px 4px 0; }
+.relay-table td { padding: 6px 8px 6px 0; border-top: 1px solid var(--hairline); }
+.relay-table td.relay-url { overflow-wrap: anywhere; width: 100%; }
+.relay-table td.settings-hint { white-space: nowrap; }
+.settings-row.buttons { justify-content: flex-end; }
+.settings-row.add-rule input[type="text"] { flex: 1; min-width: 0; }
+.text-sample { font-size: var(--body); }
+@media (max-width: 599px) {
+    .settings.at-index .settings-body { display: none; }
+    .settings.at-tab .settings-tabs { display: none; }
+    .settings.at-index .settings-tabs { flex-direction: column; gap: 0; padding: 0; }
+    .settings.at-index .settings-tabs a { display: flex; flex-direction: column; gap: 2px; padding: 12px 16px; border-radius: 0; border-bottom: 1px solid var(--hairline); color: var(--ink); background: none; }
+    .settings.at-index .settings-tabs .tab-summary { display: block; color: var(--muted); font-weight: 400; font-size: calc(var(--body) * 0.88); }
+    .wide-only { display: none; }
+    .phone-only { display: inline; }
+    .settings form.settings-row { flex-wrap: wrap; }
+    .settings .settings-row > div:first-child { flex: 1 1 200px; }
+}

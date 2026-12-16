@@ -14,6 +14,7 @@
 mod assets;
 mod auth;
 mod cards;
+mod core_prefs;
 mod form;
 mod markdown;
 mod media;
@@ -97,7 +98,44 @@ fn main() {
             "/settings/search-relays",
             post(pages::settings::search_relays),
         )
-        .route("/settings", get(pages::settings::page))
+        .route("/settings", get(pages::settings_tabs::page))
+        .route("/settings/pref", post(pages::settings_tabs::set_pref))
+        .route("/settings/kinds", post(pages::settings_tabs::set_kinds))
+        .route("/settings/pattern", post(pages::settings_tabs::pattern))
+        .route(
+            "/settings/unhide-spammer",
+            post(pages::settings_tabs::unhide_spammer),
+        )
+        .route("/settings/undo", post(pages::settings_tabs::set_undo))
+        .route("/settings/relays", post(pages::settings_tabs::set_relays))
+        .route(
+            "/settings/private-relays",
+            post(pages::settings_tabs::set_private_relays),
+        )
+        .route(
+            "/settings/revoke-direct",
+            post(pages::settings_tabs::revoke_direct),
+        )
+        .route(
+            "/settings/text-size",
+            post(pages::settings_tabs::set_text_size),
+        )
+        .route("/settings/backup", get(pages::settings_tabs::backup))
+        .route("/settings/restore", post(pages::settings_tabs::restore))
+        .route(
+            "/settings/retention",
+            post(pages::settings_tabs::set_retention),
+        )
+        .route(
+            "/settings/media-cache",
+            post(pages::settings_tabs::clear_media),
+        )
+        .route("/settings/rebuild", post(pages::settings_tabs::rebuild))
+        .route(
+            "/settings/preset",
+            post(pages::settings_tabs::remove_preset),
+        )
+        .route("/settings/instant", post(pages::settings_tabs::set_instant))
         .route("/network", get(pages::network::page))
         .route("/network/follow", post(pages::network::follow))
         .route("/network/mute", post(pages::network::mute))

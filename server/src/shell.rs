@@ -116,7 +116,7 @@ pub fn bare(title: &str, body: Markup) -> Response {
 pub fn bare_with(title: &str, head_extra: Option<Markup>, body: Markup) -> Response {
     let page = html! {
         (DOCTYPE)
-        html lang="en" data-theme=[crate::pages::settings::theme().attr()] {
+        html lang="en" data-theme=[crate::pages::settings::theme().attr()] data-scale=[crate::pages::settings::scale_attr()] {
             (head(title, head_extra))
             body h-boost {
                 div id="progress" aria-hidden="true" {}
@@ -141,6 +141,19 @@ pub fn page_with_heading(
     title: &str,
     nav: Nav,
     heading: Option<Markup>,
+    body: Markup,
+) -> Response {
+    page_with_back(app, title, nav, heading, "/", body)
+}
+
+/// A page whose Back, when there's no history to go back through (a link
+/// opened fresh, or no JavaScript), goes to `back` instead of Home.
+pub fn page_with_back(
+    app: &App,
+    title: &str,
+    nav: Nav,
+    heading: Option<Markup>,
+    back: &str,
     body: Markup,
 ) -> Response {
     let me = app.core.pubkey();
@@ -179,7 +192,7 @@ pub fn page_with_heading(
     };
     let page = html! {
         (DOCTYPE)
-        html lang="en" data-theme=[crate::pages::settings::theme().attr()] {
+        html lang="en" data-theme=[crate::pages::settings::theme().attr()] data-scale=[crate::pages::settings::scale_attr()] {
             (head(title, None))
             body h-boost {
                 div id="progress" aria-hidden="true" {}
@@ -214,7 +227,7 @@ pub fn page_with_heading(
                         header class={ "topbar" @if nav != Nav::None { " tab-screen" } } {
                             (you)
                             @if nav != Nav::Home {
-                                a class="back" href="/" h-back { span aria-hidden="true" { "‹ " } "Back" }
+                                a class="back" href=(back) h-back { span aria-hidden="true" { "‹ " } "Back" }
                             }
                             @match heading {
                                 Some(h) => (h),
