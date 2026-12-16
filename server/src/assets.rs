@@ -6,8 +6,7 @@ use axum::extract::Path;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
-/// Bumped with every release, so browsers fetch the new files. Pages link
-/// assets as `/assets/<file>?v=<VERSION>`.
+/// The server's version, for its start-up line.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const FILES: &[(&str, &str, &[u8])] = &[
@@ -53,8 +52,28 @@ const FILES: &[(&str, &str, &[u8])] = &[
     ),
 ];
 
+/// A file's address: `/assets/<file>?v=<hash of its contents>`. The
+/// address changes whenever the file does, not only with the version, so
+/// the long cache below never keeps an old stylesheet after an update.
 pub fn url(file: &str) -> String {
-    format!("/assets/{file}?v={VERSION}")
+    static HASHES: std::sync::OnceLock<Vec<(&'static str, String)>> = std::sync::OnceLock::new();
+    let hashes = HASHES.get_or_init(|| {
+        use sha2::{Digest, Sha256};
+        FILES
+            .iter()
+            .map(|(name, _, bytes)| {
+                let hash: String = Sha256::digest(bytes)[..6]
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect();
+                (*name, hash)
+            })
+            .collect()
+    });
+    match hashes.iter().find(|(name, _)| *name == file) {
+        Some((_, hash)) => format!("/assets/{file}?v={hash}"),
+        None => format!("/assets/{file}"),
+    }
 }
 
 pub async fn serve(Path(path): Path<String>) -> Response {
@@ -64,7 +83,7 @@ pub async fn serve(Path(path): Path<String>) -> Response {
     let mut res = bytes.into_response();
     let h = res.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
-    // The version query changes with each release, so a long cache is safe.
+    // Pages ask for each file by its contents' hash, so a long cache is safe.
     h.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=604800, immutable"),
@@ -74,4 +93,15 @@ pub async fn serve(Path(path): Path<String>) -> Response {
         HeaderValue::from_static("nosniff"),
     );
     res
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_file_is_asked_for_by_its_contents() {
+        let css = super::url("satori.css");
+        assert!(css.starts_with("/assets/satori.css?v="), "{css}");
+        assert_eq!(css.len(), "/assets/satori.css?v=".len() + 12);
+        assert_ne!(css, super::url("helm.js").replace("helm.js", "satori.css"));
+    }
 }

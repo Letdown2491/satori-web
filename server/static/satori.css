@@ -1126,7 +1126,7 @@ a.draft-snippet:hover { text-decoration: underline; }
    scrolling on its own, the row scrolling sideways past the window. On
    phones the first column is Home. --- */
 .column-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px 6px; }
-.column-head h2 { margin: 0; font-size: calc(var(--body) * 1.06); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.column-head h2 { margin: 0; font-size: calc(var(--body) * 0.94); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .column-close { margin: 0; flex: none; }
 .column-close button { font-size: 18px; line-height: 1; padding: 4px 8px; }
 .columns .column:not(.lead), .columns .column-close { display: none; }
