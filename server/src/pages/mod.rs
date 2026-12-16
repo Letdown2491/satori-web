@@ -1,6 +1,7 @@
 //! One module per page or group of pages.
 
 pub mod actions;
+pub mod columns;
 pub mod compose;
 pub mod drafts;
 pub mod edit_profile;

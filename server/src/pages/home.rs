@@ -105,7 +105,7 @@ pub enum Source {
 
 impl Source {
     /// The feed's title and its name in the menu: a relay by its host.
-    fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         match self {
             Source::Follows => "Follows".into(),
             Source::Hashtag(tag) => format!("#{tag}"),
@@ -151,7 +151,7 @@ fn hashtag(input: &str) -> Option<String> {
 /// One home feed: its source and type.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Feed {
-    source: Source,
+    pub(crate) source: Source,
     ty: Option<FeedType>,
 }
 
@@ -164,7 +164,13 @@ impl Feed {
         }
     }
 
-    fn from(q: &HomeQuery) -> Self {
+    /// A feed from its query string (`tag=nostr&type=notes`), as columns
+    /// keep them. Anything it can't read is Follows.
+    pub(crate) fn parse(q: &str) -> Self {
+        Feed::from(&serde_urlencoded::from_str::<HomeQuery>(q).unwrap_or_default())
+    }
+
+    pub(crate) fn from(q: &HomeQuery) -> Self {
         let source = q
             .relay
             .as_deref()
@@ -181,7 +187,7 @@ impl Feed {
     }
 
     /// The query string, without its `?`.
-    fn query(&self) -> String {
+    pub(crate) fn query(&self) -> String {
         let mut parts: Vec<String> = self.source.query().into_iter().collect();
         if let Some(t) = self.ty {
             parts.push(format!("type={}", t.key()));
@@ -252,9 +258,50 @@ pub struct HomeQuery {
     until: Option<u64>,
     /// Posts the previous page showed (`post::list`).
     seen: Option<String>,
-    tag: Option<String>,
-    relay: Option<String>,
-    r#type: Option<String>,
+    pub(crate) tag: Option<String>,
+    pub(crate) relay: Option<String>,
+    pub(crate) r#type: Option<String>,
+}
+
+/// Where a feed is drawn: Home, or one of the columns (#33). A column's
+/// links change that column in place, and its ids are its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Place {
+    Home,
+    Column(usize),
+}
+
+impl Place {
+    /// Where a link to `feed` goes from here.
+    fn link(self, feed: &Feed) -> String {
+        match self {
+            Place::Home => feed.url(),
+            Place::Column(i) => {
+                let q = feed.query();
+                if q.is_empty() {
+                    format!("/columns/set?col={i}")
+                } else {
+                    format!("/columns/set?col={i}&{q}")
+                }
+            }
+        }
+    }
+
+    /// The column a link swaps, in place of a whole page.
+    fn target(self) -> Option<String> {
+        match self {
+            Place::Home => None,
+            Place::Column(i) => Some(format!("#col-{i}")),
+        }
+    }
+
+    /// What makes an id this place's own.
+    fn suffix(self) -> String {
+        match self {
+            Place::Home => String::new(),
+            Place::Column(i) => format!("-{i}"),
+        }
+    }
 }
 
 pub async fn page(
@@ -262,6 +309,10 @@ pub async fn page(
     headers: HeaderMap,
     Query(q): Query<HomeQuery>,
 ) -> Response {
+    let plain = q.until.is_none() && q.tag.is_none() && q.relay.is_none() && q.r#type.is_none();
+    if plain && prefs().columns_on {
+        return crate::pages::columns::view(&app).await;
+    }
     let feed = Feed::from(&q);
     match q.until {
         Some(until) => {
@@ -281,6 +332,22 @@ pub async fn page(
 /// The first page: what the store has, topped up from relays.
 pub async fn render(app: &App, feed: &Feed) -> Response {
     remember(&feed.source);
+    let body = html! {
+        (types(feed, Place::Home))
+        (posts(app, feed, Place::Home).await)
+    };
+    shell::page_with_heading(
+        app,
+        &feed.source.label(),
+        Nav::Home,
+        Some(source_menu(feed, Place::Home)),
+        body,
+    )
+}
+
+/// A feed's newest posts, with the new posts pill above them: what Home
+/// and each column show under their tabs.
+pub(crate) async fn posts(app: &App, feed: &Feed, place: Place) -> Markup {
     let mut g = post::gather(feed.first(app), feed.deadline()).await;
     post::fill_profiles(&app.core, &mut g).await;
     let mine = Mine::now(app);
@@ -290,34 +357,26 @@ pub async fn render(app: &App, feed: &Feed) -> Response {
         (Source::Follows, Some(_)) => "None of the people you follow have posted this yet.",
         _ => "Nothing here yet.",
     };
-    let body = html! {
-        (types(feed))
+    html! {
         @if let Some(e) = &g.failed {
             div class="notice error" role="alert" {
                 p { "Couldn't load this feed." }
                 p class="detail" { (e) }
-                a class="button" href=(feed.url()) { "Retry" }
+                a class="button" href=(place.link(feed)) h-target=[place.target()] h-swap=[place.target().map(|_| "outer")] { "Retry" }
             }
         }
-        (new_posts(app, feed, newest, 0))
+        (new_posts(app, feed, newest, 0, place))
         @if g.notes.is_empty() && g.failed.is_none() {
             p class="state" { (empty) }
         } @else {
             div class="feed" { (post::list(&g, &mine, |until| feed.older_url(until))) }
         }
-    };
-    shell::page_with_heading(
-        app,
-        &feed.source.label(),
-        Nav::Home,
-        Some(source_menu(feed)),
-        body,
-    )
+    }
 }
 
 /// The feed's title, in the top bar: its source, with a menu of the
 /// sources picked before and fields for a new one.
-fn source_menu(feed: &Feed) -> Markup {
+pub(crate) fn source_menu(feed: &Feed, place: Place) -> Markup {
     let recent: Vec<Source> = prefs()
         .recent_sources
         .iter()
@@ -328,34 +387,42 @@ fn source_menu(feed: &Feed) -> Markup {
             Source::Relay(_) => None,
             _ => feed.ty,
         };
-        Feed {
+        place.link(&Feed {
             source: source.clone(),
             ty,
-        }
-        .url()
+        })
+    };
+    let target = place.target();
+    let swap = target.as_ref().map(|_| "outer");
+    let id = place.suffix();
+    let (action, col) = match place {
+        Place::Home => ("/", None),
+        Place::Column(i) => ("/columns/set", Some(i)),
     };
     html! {
         details class="source-menu" h-dismiss {
             summary aria-label={ "Feed source: " (feed.source.label()) } {
-                h1 { (feed.source.label()) }
+                @if place == Place::Home { h1 { (feed.source.label()) } } @else { h2 { (feed.source.label()) } }
                 svg class="icon" viewBox="0 0 24 24" aria-hidden="true" { path d="M6 9l6 6 6-6" {} }
             }
             div class="menu" role="menu" {
                 @for s in std::iter::once(Source::Follows).chain(recent) {
-                    a role="menuitemradio" aria-checked=(s == feed.source) href=(to(&s)) {
+                    a role="menuitemradio" aria-checked=(s == feed.source) href=(to(&s)) h-target=[target.as_deref()] h-swap=[swap] {
                         span class="check" aria-hidden="true" { @if s == feed.source { "✓" } }
                         (s.label())
                     }
                 }
                 hr;
-                form method="get" action="/" class="source-field" {
-                    label for="source-tag" { "Hashtag" }
-                    input id="source-tag" type="text" name="tag" placeholder="#hashtag" autocomplete="off" required;
+                form method="get" action=(action) class="source-field" h-target=[target.as_deref()] h-swap=[swap] {
+                    label for={ "source-tag" (id) } { "Hashtag" }
+                    input id={ "source-tag" (id) } type="text" name="tag" placeholder="#hashtag" autocomplete="off" required;
                     @if let Some(t) = feed.ty { input type="hidden" name="type" value=(t.key()); }
+                    @if let Some(i) = col { input type="hidden" name="col" value=(i); }
                 }
-                form method="get" action="/" class="source-field" {
-                    label for="source-relay" { "Relay" }
-                    input id="source-relay" type="text" name="relay" placeholder="relay.example.com" autocomplete="off" required;
+                form method="get" action=(action) class="source-field" h-target=[target.as_deref()] h-swap=[swap] {
+                    label for={ "source-relay" (id) } { "Relay" }
+                    input id={ "source-relay" (id) } type="text" name="relay" placeholder="relay.example.com" autocomplete="off" required;
+                    @if let Some(i) = col { input type="hidden" name="col" value=(i); }
                 }
             }
         }
@@ -363,14 +430,15 @@ fn source_menu(feed: &Feed) -> Markup {
 }
 
 /// The type tabs under the title, drawn like a profile's tabs (D162).
-fn types(feed: &Feed) -> Markup {
+pub(crate) fn types(feed: &Feed, place: Place) -> Markup {
     let with_type = |ty: Option<FeedType>| {
-        Feed {
+        place.link(&Feed {
             source: feed.source.clone(),
             ty,
-        }
-        .url()
+        })
     };
+    let target = place.target();
+    let swap = target.as_ref().map(|_| "outer");
     let relay = matches!(feed.source, Source::Relay(_));
     html! {
         nav class="feed-types" aria-label="Type of post" {
@@ -380,9 +448,9 @@ fn types(feed: &Feed) -> Markup {
                     span aria-disabled="true" title="Relays can't be filtered by type yet" { (t.label()) }
                 }
             } @else {
-                a href=(with_type(None)) aria-current=[feed.ty.is_none().then_some("page")] { "All" }
+                a href=(with_type(None)) aria-current=[feed.ty.is_none().then_some("page")] h-target=[target.as_deref()] h-swap=[swap] { "All" }
                 @for t in FeedType::ALL {
-                    a href=(with_type(Some(t))) aria-current=[(feed.ty == Some(t)).then_some("page")] { (t.label()) }
+                    a href=(with_type(Some(t))) aria-current=[(feed.ty == Some(t)).then_some("page")] h-target=[target.as_deref()] h-swap=[swap] { (t.label()) }
                 }
             }
         }
@@ -390,7 +458,7 @@ fn types(feed: &Feed) -> Markup {
 }
 
 /// Keep a source at the top of the menu's recent ones.
-fn remember(source: &Source) {
+pub(crate) fn remember(source: &Source) {
     let Some(q) = source.query() else {
         return;
     };
@@ -456,7 +524,7 @@ fn pill_hidden(app: &App) -> bool {
 
 /// The slot the pill shows in, which asks every so often whether posts
 /// newer than `since` have come. Nothing while the pill is hidden.
-fn new_posts(app: &App, feed: &Feed, since: Option<u64>, n: usize) -> Markup {
+fn new_posts(app: &App, feed: &Feed, since: Option<u64>, n: usize, place: Place) -> Markup {
     let Some(since) = since else {
         return html! {};
     };
@@ -466,27 +534,35 @@ fn new_posts(app: &App, feed: &Feed, since: Option<u64>, n: usize) -> Markup {
     let ask = {
         let q = feed.query();
         let sep = if q.is_empty() { "" } else { "&" };
-        format!("/new-posts?since={since}{sep}{q}")
+        let col = match place {
+            Place::Home => String::new(),
+            Place::Column(i) => format!("&col={i}"),
+        };
+        format!("/new-posts?since={since}{col}{sep}{q}")
     };
+    let id = place.suffix();
+    let target = place.target();
+    let swap = target.as_ref().map(|_| "outer");
+    let scroll = (place == Place::Home).then_some("top");
     let label = match n {
         1 => "1 new post".to_string(),
         n if n > 99 => "99+ new posts".to_string(),
         n => format!("{n} new posts"),
     };
     html! {
-        div id="new-posts" class="new-posts" h-get=(ask) h-trigger=(NEW_POSTS_EVERY) h-target="this" h-swap="outer" h-push-url="false" {
+        div id={ "new-posts" (id) } class="new-posts" h-get=(ask) h-trigger=(NEW_POSTS_EVERY) h-target="this" h-swap="outer" h-push-url="false" {
             @if n > 0 {
-                a class="new-pill" href=(feed.url()) h-scroll="top" h-contextmenu="new-posts-menu"
+                a class="new-pill" href=(place.link(feed)) h-scroll=[scroll] h-target=[target.as_deref()] h-swap=[swap] h-contextmenu={ "new-posts-menu" (id) }
                     title="Show new posts. Right-click to hide this button." {
                     "↑ " (label)
                 }
-                div id="new-posts-menu" class="context-menu" popover {
+                div id={ "new-posts-menu" (id) } class="context-menu" popover {
                     div class="menu" role="menu" {
-                        form method="post" action="/new-posts/hide" h-target="#new-posts" h-swap="outer" {
+                        form method="post" action="/new-posts/hide" h-target={ "#new-posts" (id) } h-swap="outer" {
                             input type="hidden" name="for" value="now";
                             button role="menuitem" { "Hide until Satori restarts" }
                         }
-                        form method="post" action="/new-posts/hide" h-target="#new-posts" h-swap="outer" {
+                        form method="post" action="/new-posts/hide" h-target={ "#new-posts" (id) } h-swap="outer" {
                             input type="hidden" name="for" value="good";
                             button role="menuitem" { "Hide forever" }
                         }
@@ -500,6 +576,8 @@ fn new_posts(app: &App, feed: &Feed, since: Option<u64>, n: usize) -> Markup {
 #[derive(Deserialize)]
 pub struct NewPostsQuery {
     since: u64,
+    /// The column asking, if it's one of them.
+    col: Option<usize>,
     tag: Option<String>,
     relay: Option<String>,
     r#type: Option<String>,
@@ -525,7 +603,8 @@ pub async fn new_posts_piece(
         .iter()
         .filter(|e| e.created_at.as_secs() > q.since)
         .count();
-    shell::fragment(new_posts(&app, &feed, Some(q.since), n))
+    let place = q.col.map(Place::Column).unwrap_or(Place::Home);
+    shell::fragment(new_posts(&app, &feed, Some(q.since), n, place))
 }
 
 #[derive(Deserialize)]

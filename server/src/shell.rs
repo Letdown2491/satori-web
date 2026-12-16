@@ -156,6 +156,24 @@ pub fn page_with_back(
     back: &str,
     body: Markup,
 ) -> Response {
+    frame(app, title, nav, heading, back, body, false)
+}
+
+/// Home in columns mode (#33): the columns fill the window beside the
+/// strip, in place of the one centred column.
+pub fn columns_page(app: &App, title: &str, body: Markup) -> Response {
+    frame(app, title, Nav::Home, None, "/", body, true)
+}
+
+fn frame(
+    app: &App,
+    title: &str,
+    nav: Nav,
+    heading: Option<Markup>,
+    back: &str,
+    body: Markup,
+    columns: bool,
+) -> Response {
     let me = app.core.pubkey();
     let profile = me.and_then(|pk| app.core.profile_of(&pk));
     let name = match (&profile, me) {
@@ -169,6 +187,19 @@ pub fn page_with_back(
     let unread =
         nav != Nav::Notifications && app.notif_unread.load(std::sync::atomic::Ordering::SeqCst);
     let dm_unread = app.core.dm_unread();
+    let (columns_on, column_count) = {
+        let p = crate::pages::settings::prefs();
+        (p.columns_on, p.columns.len().max(1))
+    };
+    // Desktop's Columns button (D68): first under your avatar while the
+    // mode is on, beside New post while it's off.
+    let columns_button = html! {
+        form method="post" action="/columns/toggle" class="strip-form" {
+            button type="submit" title="Columns" aria-pressed=(if columns_on { "true" } else { "false" }) {
+                (icon(Icon::Columns)) span class="visually-hidden" { "Columns" }
+            }
+        }
+    };
     let you = html! {
         details class="you" {
             summary aria-label="Your menu" { (avatar) span class="you-name" { (name) } }
@@ -196,13 +227,14 @@ pub fn page_with_back(
             (head(title, None))
             body h-boost {
                 div id="progress" aria-hidden="true" {}
-                div class="shell" id="top" {
+                div class={ "shell" @if columns { " columns-mode" } } id="top" {
                     // Desktop's icon strip (D23): your avatar, then the
                     // screens, then New post. Each icon's name is read out
                     // and shown on hover.
                     aside class="strip" {
                         (you)
                         nav aria-label="Main" {
+                            @if columns_on { (columns_button) }
                             a href="/" title="Home" aria-current=[current(Nav::Home)] {
                                 (icon(Icon::Stream)) span class="visually-hidden" { "Home" }
                             }
@@ -214,6 +246,14 @@ pub fn page_with_back(
                             }
                             a href="/messages" title="Messages" aria-current=[current(Nav::Messages)] {
                                 (icon(Icon::Mail)) span class="visually-hidden" { "Messages" } (dot("dm-dot-side", dm_unread, false))
+                            }
+                            @if !columns_on { (columns_button) }
+                            @if columns_on && column_count < crate::pages::columns::CAP {
+                                form method="post" action="/columns/add" class="strip-form" {
+                                    button type="submit" title="Add column" {
+                                        (icon(Icon::Plus)) span class="visually-hidden" { "Add column" }
+                                    }
+                                }
                             }
                             a class="new-post" href="/new" title="New post" aria-current=[current(Nav::NewPost)] {
                                 (icon(Icon::Pen)) span class="visually-hidden" { "New post" }
@@ -306,6 +346,7 @@ pub enum Icon {
     Search,
     Stream,
     Pen,
+    Columns,
 }
 
 pub fn icon(which: Icon) -> Markup {
@@ -330,6 +371,8 @@ pub fn icon(which: Icon) -> Markup {
         // A timeline: three lines, each with a dot before it.
         Icon::Stream => "M10 6.5h9.5M10 12h9.5M10 17.5h9.5M4.8 6.5h.4M4.8 12h.4M4.8 17.5h.4",
         Icon::Pen => "M5 19l.9-3.3L17 4.6 19.4 7 8.8 18.6zM15.4 6.2l2.9 2.9",
+        // Desktop's triptych: three pane strokes.
+        Icon::Columns => "M5 5v14M12 5v14M19 5v14",
         Icon::Image => {
             "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21"
         }

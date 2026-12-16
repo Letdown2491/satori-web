@@ -99,6 +99,10 @@ fn main() {
             post(pages::settings::search_relays),
         )
         .route("/settings", get(pages::settings_tabs::page))
+        .route("/columns/set", get(pages::columns::set))
+        .route("/columns/add", post(pages::columns::add))
+        .route("/columns/close", post(pages::columns::close))
+        .route("/columns/toggle", post(pages::columns::toggle))
         .route("/settings/pref", post(pages::settings_tabs::set_pref))
         .route("/settings/kinds", post(pages::settings_tabs::set_kinds))
         .route("/settings/pattern", post(pages::settings_tabs::pattern))

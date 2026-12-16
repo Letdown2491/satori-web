@@ -125,14 +125,17 @@ main { max-width: 640px; margin: 0 auto; padding-bottom: 80px; }
     /* The menu opens beside the strip, under your avatar. */
     .strip .you .menu { left: 52px; top: calc(100% + 4px); min-width: 160px; }
     .strip nav { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; }
-    .strip nav a {
+    .strip nav a, .strip nav button {
         position: relative; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px;
         color: var(--muted); text-decoration: none;
     }
-    .strip nav a:hover { color: var(--ink); background: var(--panel); }
+    .strip nav a:hover, .strip nav button:hover { color: var(--ink); background: var(--panel); }
+    .strip nav button { border: 0; padding: 0; background: none; cursor: pointer; font: inherit; }
+    .strip nav button[aria-pressed="true"] { color: var(--ink); }
+    .strip-form { margin: 0; }
     .strip nav a[aria-current="page"] { color: var(--ink); }
     /* The current screen: a vermilion bar beside its icon. */
-    .strip nav a[aria-current="page"]::before {
+    .strip nav a[aria-current="page"]::before, .strip nav button[aria-pressed="true"]::before {
         content: ""; position: absolute; left: 4px; top: 12px; bottom: 12px; width: 2px; border-radius: 1px; background: var(--vermilion);
     }
     .strip nav a.new-post { color: var(--vermilion); }
@@ -1106,4 +1109,25 @@ a.draft-snippet:hover { text-decoration: underline; }
     .phone-only { display: inline; }
     .settings form.settings-row { flex-wrap: wrap; }
     .settings .settings-row > div:first-child { flex: 1 1 200px; }
+}
+
+/* --- Columns (#33): on wide screens, Home's feeds side by side, each
+   scrolling on its own, the row scrolling sideways past the window. On
+   phones the first column is Home. --- */
+.column-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 16px 6px; }
+.column-head h2 { margin: 0; font-size: calc(var(--body) * 1.06); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.column-close { margin: 0; flex: none; }
+.column-close button { font-size: 18px; line-height: 1; padding: 4px 8px; }
+.columns .column:not(:first-child), .columns .column-close { display: none; }
+/* On phones the column names its source, so the top bar needs no title. */
+.columns-mode .topbar h1 { display: none; }
+@media (min-width: 900px) {
+    .shell.columns-mode { grid-template-columns: 52px minmax(0, 1fr); justify-content: stretch; }
+    .columns-mode .topbar { display: none; }
+    .shell.columns-mode main { max-width: none; padding: 0; min-height: 0; }
+    .columns { display: flex; height: 100vh; overflow-x: auto; overflow-y: hidden; }
+    .columns .column, .columns .column:not(:first-child) { display: block; flex: 0 0 400px; height: 100vh; overflow-y: auto; border-right: 1px solid var(--hairline); }
+    .columns .column-close { display: block; }
+    .column-head { position: sticky; top: 0; z-index: 10; background: var(--washi); padding-top: 22px; }
+    .column .new-posts { top: 100px; }
 }

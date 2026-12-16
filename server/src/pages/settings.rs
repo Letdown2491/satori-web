@@ -89,6 +89,12 @@ pub struct Prefs {
     /// Settings, Appearance: text size, as a percentage (#32).
     #[serde(default = "full_size")]
     pub text_scale: u32,
+    /// Home shows columns on wide screens (#33).
+    #[serde(default)]
+    pub columns_on: bool,
+    /// The columns, as their feeds' query strings, left to right.
+    #[serde(default)]
+    pub columns: Vec<String>,
 }
 
 fn full_size() -> u32 {
@@ -114,6 +120,8 @@ impl Default for Prefs {
             zap_instant_sats: instant_sats(),
             attestr_relay: false,
             text_scale: full_size(),
+            columns_on: false,
+            columns: Vec::new(),
         }
     }
 }

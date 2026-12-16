@@ -231,7 +231,9 @@ pub fn list(g: &Gathered, mine: &Mine, older: impl Fn(u64) -> String) -> Markup 
         @match (g.has_more, next) {
             (Some(false), _) | (_, None) => (caught_up()),
             (_, Some(next)) => {
-                div id="more" class="more" h-get=(next) h-trigger="intersect once root-margin:800px" h-target="#more" h-swap="outer" {
+                // It replaces itself (`this`), so two feeds on one page,
+                // as columns are, each page down on their own.
+                div class="more" h-get=(next) h-trigger="intersect once root-margin:800px" h-target="this" h-swap="outer" {
                     a href=(next) { "Older posts" }
                 }
             }
@@ -652,7 +654,7 @@ mod tests {
         let html = list(&page, &Mine::empty(), |u| format!("/?until={u}")).into_string();
         // The next page's address is on the sentinel after the posts.
         let next = html
-            .split("id=\"more\"")
+            .split("class=\"more\"")
             .nth(1)
             .unwrap()
             .split("h-get=\"")
