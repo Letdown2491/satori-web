@@ -129,6 +129,10 @@ fn main() {
         .route("/p/{id}/copy/{what}", get(pages::profile::copy_page))
         .route("/p/{id}/follow", post(pages::profile::follow))
         .route("/p/{id}/mute", post(pages::profile::mute))
+        .route(
+            "/p/{id}/vouch",
+            get(pages::profile::vouch_page).post(pages::profile::vouch),
+        )
         .route("/e/{id}/replies", get(pages::thread::replies_fragment))
         .route("/e/{id}/reply", post(pages::thread::reply))
         .route("/e/{id}/comments", get(pages::kinds::comments_piece))

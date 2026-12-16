@@ -619,18 +619,18 @@ fn attestation_card(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: P
     };
     html! {
         p class={ "att-status " (status_class(a.status)) } {
-            (shield(a.status)) "Attestation: " (a.status.label())
+            (shield(a.status)) "Attestation: " (a.label())
         }
         p class="att-claim card-meta" {
             (claim)
             @if let Some(l) = trust_label(&ev.pubkey) { " " span class="trust-chip" { (l) } }
         }
         @if let Some(w) = window { (meta(&w)) }
-        @match &a.target {
-            Some(attestation::Target::Person(pk)) => {
-                p class="att-person" { a href={ "/p/" (render::npub(pk)) } { "About " (render::name(pk, profiles)) } }
+        @match (&a.target, a.target.as_ref().and_then(attestation::Target::person)) {
+            (_, Some(pk)) => {
+                p class="att-person" { a href={ "/p/" (render::npub(&pk)) } { "About " (render::name(&pk, profiles)) } }
             }
-            Some(t) => {
+            (Some(t), None) => {
                 @if let Some(bech) = t.bech32() {
                     @if place == Place::Embed {
                         @let page = if bech.starts_with("naddr1") { format!("/a/{bech}") } else { format!("/e/{bech}") };
@@ -640,7 +640,7 @@ fn attestation_card(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: P
                     }
                 }
             }
-            None => (meta("Names no post or person.")),
+            (None, None) => (meta("Names no post or person.")),
         }
         @if !a.note.is_empty() { div class="content" { (render::content(&a.note, profiles)) } }
     }

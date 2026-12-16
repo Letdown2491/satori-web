@@ -171,6 +171,7 @@ fn header(
                         details class="more-menu" h-dismiss {
                             summary aria-label={ "More about " (name) } { "⋮" }
                             div class="menu" role="menu" {
+                                a role="menuitem" href={ (link) "/vouch" } { "Vouch for " (name) "…" }
                                 (mute_form(&link, &name, muted))
                             }
                         }
@@ -210,22 +211,8 @@ pub async fn attestations_fragment(
     let Some(pk) = parse_person(&id) else {
         return not_found();
     };
-    // The core sends the store's answer first and the relays' after it:
-    // the latest one in before the deadline is the one shown.
-    let mut rx = app.core.attestations_about(pk);
-    let until = tokio::time::Instant::now() + ATTESTATIONS_READ;
-    let (mut found, mut people) = (Vec::new(), Vec::new());
-    while let Ok(Some(m)) = tokio::time::timeout_at(until, rx.recv()).await {
-        if let satori_core::manager::FeedEvent::Attestations(f, p) = m {
-            (found, people) = (f, p);
-        }
-    }
-    let mut profiles: HashMap<PublicKey, Profile> =
-        people.into_iter().map(|p| (p.pubkey, p)).collect();
-    if let Some(p) = app.core.profile_of(&pk) {
-        profiles.insert(pk, p);
-    }
-    let panel = attestation_panel(pk, &found, &profiles);
+    let (found, profiles) = attestations(&app, pk).await;
+    let panel = attestation_panel(pk, app.core.pubkey(), &found, &profiles);
     // A boosted link targets the body and wants the whole page.
     if shell::is_fragment_request(&headers) {
         return shell::fragment(panel);
@@ -243,21 +230,54 @@ pub async fn attestations_fragment(
     shell::page(&app, &format!("About {name}"), Nav::None, body)
 }
 
+/// The attestations about `pk`, with their issuers' profiles and theirs.
+/// The core sends the store's answer first and the relays' after it: the
+/// latest one in before the deadline is the one used.
+async fn attestations(app: &App, pk: PublicKey) -> (Vec<Event>, HashMap<PublicKey, Profile>) {
+    let mut rx = app.core.attestations_about(pk);
+    let until = tokio::time::Instant::now() + ATTESTATIONS_READ;
+    let (mut found, mut people) = (Vec::new(), Vec::new());
+    while let Ok(Some(m)) = tokio::time::timeout_at(until, rx.recv()).await {
+        if let satori_core::manager::FeedEvent::Attestations(f, p) = m {
+            (found, people) = (f, p);
+        }
+    }
+    let mut profiles: HashMap<PublicKey, Profile> =
+        people.into_iter().map(|p| (p.pubkey, p)).collect();
+    if let Some(p) = app.core.profile_of(&pk) {
+        profiles.insert(pk, p);
+    }
+    (found, profiles)
+}
+
 /// The panel: a title that says what your network claims, the rows, and
 /// the rest folded behind a checkbox (works without JavaScript). Unknown
 /// never reads as outside, so the rest are "others". Nothing at all when
 /// no one has said anything.
 fn attestation_panel(
     pk: PublicKey,
+    me: Option<PublicKey>,
     found: &[Event],
     profiles: &HashMap<PublicKey, Profile>,
 ) -> Markup {
-    use satori_core::nip::attestation;
+    use satori_core::nip::attestation::{self, Vouch};
     if found.is_empty() {
         return html! { div id="attestations" {} };
     }
+    // Your own word on them is its own line, first, and doesn't count
+    // toward "N people in your network".
+    let mine = me.and_then(|me| attestation::vouch_state(found, &me, &pk));
+    let is_mine = |ev: &Event| {
+        mine.is_some()
+            && Some(ev.pubkey) == me
+            && attestation::parse(ev)
+                .and_then(|a| a.target)
+                .and_then(|t| t.person())
+                == Some(pk)
+    };
     let (network, others): (Vec<&Event>, Vec<&Event>) = found
         .iter()
+        .filter(|ev| !is_mine(ev))
         .partition(|ev| satori_core::wot::verdict(&ev.pubkey).in_network());
     let name = render::name(&pk, profiles);
     let sum = attestation::summary(network.iter().copied());
@@ -273,7 +293,7 @@ fn attestation_panel(
                     span class="att-row-head" {
                         strong { (render::name(&ev.pubkey, profiles)) }
                         " "
-                        span class={ "att-status-word " (crate::cards::status_class(a.status)) } { (a.status.label()) }
+                        span class={ "att-status-word " (crate::cards::status_class(a.status)) } { (a.label()) }
                         " "
                         span class="att-meta" { (render::age(ev.created_at)) }
                         @if let Some(l) = crate::cards::trust_label(&ev.pubkey) { " " span class="trust-chip" { (l) } }
@@ -291,6 +311,16 @@ fn attestation_panel(
                 div {
                     p class="att-panel-title" { (title) }
                     p class="att-meta" { "Their claims. Satori hasn't checked them." }
+                }
+            }
+            @if let Some(v) = mine {
+                p class="att-mine" {
+                    @match v {
+                        Vouch::Vouch => { "You vouch for " (name) ". " }
+                        Vouch::Withdraw => { "You withdrew your vouch for " (name) ". " }
+                        Vouch::Compromised => { "You said " (name) "'s key was compromised. " }
+                    }
+                    a href={ "/p/" (render::npub(&pk)) "/vouch" } { "Change" }
                 }
             }
             @if !network.is_empty() {
@@ -597,6 +627,147 @@ pub async fn mute(
             _ => {}
         }
         // The page reloads into its new state, with or without helm.js.
+        shell::whole_page(Redirect::to(&link).into_response(), &link)
+    });
+    signer::publish(&app, rx, render).await
+}
+
+#[derive(Deserialize, Default)]
+pub struct VouchQuery {
+    /// Show the step that confirms a compromised-key claim.
+    #[serde(default)]
+    compromised: bool,
+}
+
+/// GET /p/{id}/vouch: vouch for someone, withdraw it, or say their key
+/// was compromised (#148). A plain form, so it works without JavaScript;
+/// the compromised claim has its own confirming step, since it's public
+/// and apps like Nevermore warn the person's followers.
+pub async fn vouch_page(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    Query(q): Query<VouchQuery>,
+) -> Response {
+    use satori_core::nip::attestation::{self, Vouch};
+    let Some(pk) = parse_person(&id) else {
+        return not_found();
+    };
+    let Some(me) = app.core.pubkey() else {
+        return Redirect::to("/").into_response();
+    };
+    let link = format!("/p/{}", render::npub(&pk));
+    if me == pk {
+        return Redirect::to(&link).into_response();
+    }
+    let (found, profiles) = attestations(&app, pk).await;
+    let name = render::name(&pk, &profiles);
+    let current = attestation::vouch_state(&found, &me, &pk);
+    let (title, hint, placeholder) = if q.compromised {
+        (
+            format!("Say that {name}'s key was compromised?"),
+            "This is public, and apps like Nevermore warn the people who follow them. Only say it if you know.",
+            "What happened (optional)",
+        )
+    } else {
+        match current {
+            Some(Vouch::Vouch) => (
+                format!("Change your vouch for {name}"),
+                "Everyone who saw your vouch will see the change.",
+                "Why, for example: they lost their key (optional)",
+            ),
+            Some(Vouch::Compromised) => (
+                format!("You said {name}'s key was compromised"),
+                "You can take that back, or vouch for them again.",
+                "Why (optional)",
+            ),
+            _ => (
+                format!("Vouch for {name}"),
+                "Your vouch is public. You can withdraw it at any time.",
+                "Why you vouch for them (optional)",
+            ),
+        }
+    };
+    let body = html! {
+        form class="edit-profile vouch-form" method="post" action={ (link) "/vouch" } {
+            h1 class="page-title" { (title) }
+            p class="hint" { (hint) }
+            div class="edit-field" {
+                label for="vouch-reason" { "Reason" }
+                textarea id="vouch-reason" name="reason" rows="3" placeholder=(placeholder) {}
+            }
+            div class="edit-buttons" {
+                @if q.compromised {
+                    a class="button" href={ (link) "/vouch" } { "Back" }
+                    button type="submit" class="primary" name="vouch" value="compromised" { "Their key was compromised" }
+                } @else {
+                    a class="button" href=(link) { "Cancel" }
+                    @match current {
+                        Some(Vouch::Vouch) => {
+                            button type="submit" class="primary" name="vouch" value="withdraw" { "Withdraw vouch" }
+                        }
+                        Some(Vouch::Compromised) => {
+                            button type="submit" name="vouch" value="withdraw" { "Take it back" }
+                            button type="submit" class="primary" name="vouch" value="vouch" { "Vouch" }
+                        }
+                        _ => {
+                            button type="submit" class="primary" name="vouch" value="vouch" { "Vouch" }
+                        }
+                    }
+                }
+            }
+            @if !q.compromised && current != Some(Vouch::Compromised) {
+                p class="hint vouch-other" {
+                    a href={ (link) "/vouch?compromised=true" } { "Was their key compromised?" }
+                }
+            }
+        }
+    };
+    shell::page(&app, &title, Nav::None, body)
+}
+
+#[derive(Deserialize)]
+pub struct VouchForm {
+    vouch: String,
+    #[serde(default)]
+    reason: String,
+}
+
+/// POST /p/{id}/vouch: publish it, then back to the profile.
+pub async fn vouch(
+    State(app): State<Shared>,
+    Path(id): Path<String>,
+    Form(f): Form<VouchForm>,
+) -> Response {
+    use satori_core::nip::attestation::Vouch;
+    let Some(pk) = parse_person(&id) else {
+        return not_found();
+    };
+    let link = format!("/p/{}", render::npub(&pk));
+    let vouch = match f.vouch.as_str() {
+        "vouch" => Vouch::Vouch,
+        "withdraw" => Vouch::Withdraw,
+        "compromised" => Vouch::Compromised,
+        _ => return Redirect::to(&format!("{link}/vouch")).into_response(),
+    };
+    let rx = app.core.set_vouch(pk, vouch, &f.reason);
+    let render: signer::Render = Box::new(move |app, outcome| {
+        match outcome {
+            Outcome::Failed(e) => app.flash(Flash::Error(format!(
+                "That didn't go through. {}",
+                sentence(&e)
+            ))),
+            Outcome::Slow => app.flash(Flash::Ok(
+                "Still sending. It will finish in the background.".into(),
+            )),
+            _ => app.flash(Flash::Ok(
+                match vouch {
+                    Vouch::Vouch => "Your vouch is published.",
+                    Vouch::Withdraw => "Withdrawn.",
+                    Vouch::Compromised => "Published: you said their key was compromised.",
+                }
+                .into(),
+            )),
+        }
         shell::whole_page(Redirect::to(&link).into_response(), &link)
     });
     signer::publish(&app, rx, render).await

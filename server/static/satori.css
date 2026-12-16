@@ -366,6 +366,10 @@ a.button { display: inline-block; padding: 6px 12px; border-radius: 8px; border:
 .edit-field { display: grid; gap: 4px; }
 .edit-field label { font-size: calc(var(--body) * 0.88); font-weight: 500; }
 .edit-field input, .edit-field textarea { width: 100%; box-sizing: border-box; }
+.vouch-form .page-title { margin: 0; }
+.vouch-form .hint { margin: 0; color: var(--muted); }
+.vouch-other { text-align: right; }
+.att-mine { margin: 0; padding: 8px 12px; border-top: 1px solid var(--hairline); }
 .edit-field .hint { margin: 0; color: var(--muted); font-size: calc(var(--body) * 0.81); }
 .edit-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .profile-about a { color: var(--muted); text-decoration: underline; }
