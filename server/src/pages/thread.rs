@@ -166,8 +166,7 @@ async fn replies(app: &App, id: EventId) -> Markup {
                 // The relays are slow: don't claim there are none.
                 p class="state" {
                     "Replies are still coming in from relays. "
-                    a href={ "/e/" (post::note_id(&id)) "?replies=true" }
-                        h-get={ "/e/" (post::note_id(&id)) "/replies" } h-target="#replies" h-swap="outer" { "Check again" }
+                    a href={ "/e/" (post::note_id(&id)) "?replies=true" } { "Check again" }
                 }
             } @else if g.notes.is_empty() {
                 p class="state" { "No replies yet. Be the first." }

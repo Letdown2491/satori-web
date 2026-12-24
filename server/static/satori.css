@@ -982,18 +982,18 @@ a.draft-snippet:hover { text-decoration: underline; }
 /* A video's box holds while it loads and plays (design.md, Media): the
    shape its post gives (media.rs, shape), 16:9 when it doesn't. A tall
    one narrows rather than growing past 520px. */
-.media.one video { object-fit: contain; width: 100%; height: auto; max-height: none; }
-.media.one video.r21x9 { aspect-ratio: 21 / 9; }
-.media.one video.r16x9 { aspect-ratio: 16 / 9; }
-.media.one video.r4x3 { aspect-ratio: 4 / 3; }
-.media.one video.r1x1 { aspect-ratio: 1; }
-.media.one video.r3x4 { aspect-ratio: 3 / 4; }
-.media.one video.r9x16 { aspect-ratio: 9 / 16; }
+.media.one video { object-fit: contain; width: 100%; height: 100%; max-height: none; }
+.media.one .video-item.r21x9 { aspect-ratio: 21 / 9; }
+.media.one .video-item.r16x9 { aspect-ratio: 16 / 9; }
+.media.one .video-item.r4x3 { aspect-ratio: 4 / 3; }
+.media.one .video-item.r1x1 { aspect-ratio: 1; }
+.media.one .video-item.r3x4 { aspect-ratio: 3 / 4; }
+.media.one .video-item.r9x16 { aspect-ratio: 9 / 16; }
 /* The frame narrows with a tall video, against the text's left edge. */
-.media.one:has(> video.r4x3) { width: min(100%, 693px); }
-.media.one:has(> video.r1x1) { width: min(100%, 520px); }
-.media.one:has(> video.r3x4) { width: min(100%, 390px); }
-.media.one:has(> video.r9x16) { width: min(100%, 293px); }
+.media.one:has(> .video-item.r4x3) { width: min(100%, 693px); }
+.media.one:has(> .video-item.r1x1) { width: min(100%, 520px); }
+.media.one:has(> .video-item.r3x4) { width: min(100%, 390px); }
+.media.one:has(> .video-item.r9x16) { width: min(100%, 293px); }
 
 /* Links (desktop's D23): muted and underlined at rest, vermilion on hover.
    Vermilion is a seal, not text; light vermilion is 4.3:1 on washi. */
@@ -1199,3 +1199,36 @@ a.draft-snippet:hover { text-decoration: underline; }
 .gif-grid button:focus-visible { outline: 2px solid var(--vermilion); outline-offset: 2px; }
 .gif-credit { margin: 0; font-size: calc(var(--body) * 0.81); }
 .gif-credit a { color: var(--muted); }
+
+/* --- The lightbox (lightbox.rs, desktop's D144): the page behind it is
+   hidden, so keys and screen readers stay in it too. --- */
+.video-open { position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; display: grid; place-items: center; padding: 0;
+    border: 0; border-radius: 8px; color: #fff; background: rgb(0 0 0 / 0.6); cursor: pointer; }
+.video-open .icon { width: 18px; height: 18px; }
+.prose-media { display: block; width: fit-content; max-width: 100%; }
+html:has(.lightbox:not(.closing)) { overflow: hidden; }
+body:has(.lightbox:not(.closing)) > :not(#lightbox) { visibility: hidden; }
+body:has(.lightbox:not(.closing)) .to-top { display: none; }
+@media (scripting: none) { .video-open { display: none; } }
+.lightbox { position: fixed; inset: 0; z-index: 50; display: grid; grid-template: 48px minmax(0, 1fr) / 64px minmax(0, 1fr) 64px;
+    background: #0b0a08; color: #b8b2a6; }
+.lightbox.closing { display: none; }
+.lightbox button, .lightbox .lb-save { border: 0; background: none; color: inherit; cursor: pointer; text-decoration: none; font: inherit; }
+.lightbox button:hover, .lightbox .lb-save:hover { color: #f4efe6; background: none; }
+.lightbox :focus-visible { outline: 2px solid #f4efe6; outline-offset: -4px; }
+.lightbox .lb-back { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lb-bar { grid-area: 1 / 1 / 2 / 4; position: relative; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px; pointer-events: none; }
+.lb-bar > * { pointer-events: auto; }
+.lb-count { margin-right: auto; }
+.lb-save { padding: 10px 12px; }
+.lightbox .lb-close { width: 44px; height: 44px; padding: 0; font-size: 18px; }
+.lb-media { grid-area: 2 / 2 / 3 / 3; position: relative; place-self: center; max-width: 100%; max-height: 100%; object-fit: contain; }
+video.lb-media { height: 100%; }
+.lightbox .lb-turn { position: relative; grid-row: 2; width: 100%; height: 100%; padding: 0; font-size: 32px; }
+.lb-turn.prev { grid-column: 1; }
+.lb-turn.next { grid-column: 3; }
+@media (max-width: 599px) {
+    /* The picture takes the width, and the turns sit over its sides. */
+    .lb-media { grid-column: 1 / 4; }
+    .lightbox .lb-turn { height: 96px; align-self: center; z-index: 1; text-shadow: 0 0 6px #000; }
+}

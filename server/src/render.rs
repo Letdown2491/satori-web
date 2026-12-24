@@ -127,6 +127,9 @@ pub fn avatar(pk: Option<&PublicKey>, profile: Option<&Profile>, size: &str) -> 
     }
 }
 
+/// How long a picture may take to come.
+pub const PICTURE_WAIT: Duration = Duration::from_secs(15);
+
 #[derive(Deserialize)]
 pub struct ImgQuery {
     u: String,
@@ -148,7 +151,7 @@ pub async fn img(State(app): State<Shared>, Query(q): Query<ImgQuery>) -> Respon
         Some(author) => app.core.fetch_image_from(q.u, author),
         None => app.core.fetch_image(q.u),
     };
-    let got = tokio::time::timeout(Duration::from_secs(15), rx.recv()).await;
+    let got = tokio::time::timeout(PICTURE_WAIT, rx.recv()).await;
     let Ok(Some(Ok(image))) = got else {
         return if q.s.is_some() { missing() } else { blank() };
     };
@@ -427,9 +430,14 @@ pub fn confirm(id: &str, title: &str, sentence: &str, form: Markup) -> Markup {
 /// A fresh id for a [`confirm`] dialog: the same menu can be on a page
 /// twice (its ⋮ and its right-click), so the post's id isn't enough.
 pub fn dialog_id(what: &str) -> String {
+    unique_id(&format!("confirm-{what}"))
+}
+
+/// An id no other element has, on any page.
+pub fn unique_id(what: &str) -> String {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     format!(
-        "confirm-{what}-{}",
+        "{what}-{}",
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
 }

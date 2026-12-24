@@ -16,6 +16,7 @@ mod auth;
 mod cards;
 mod core_prefs;
 mod form;
+mod lightbox;
 mod markdown;
 mod media;
 mod pages;
@@ -268,6 +269,9 @@ fn main() {
         )
         .route("/img", get(render::img))
         .route("/video", get(media::video))
+        .route("/lightbox", get(lightbox::open))
+        .route("/lightbox/close", get(lightbox::close))
+        .route("/lightbox/save", get(lightbox::save))
         .route("/assets/{*path}", get(assets::serve))
         .layer(axum::middleware::from_fn_with_state(
             Arc::clone(&app),

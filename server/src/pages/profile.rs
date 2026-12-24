@@ -400,7 +400,7 @@ async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
                 } @else if g.notes.is_empty() && !g.complete {
                     p class="state" {
                         "Posts are still coming in from relays. "
-                        a href={ (link) "?posts=true" } h-get={ (link) "/posts" } h-target="#posts" h-swap="outer" { "Check again" }
+                        a href={ (link) "?posts=true" } { "Check again" }
                     }
                 } @else if g.notes.is_empty() {
                     p class="state" { "No posts yet." }

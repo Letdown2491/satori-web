@@ -13,6 +13,8 @@ Photos you upload no longer say where you took them, and your timeline goes back
 - **Load missing posts** (#45), as on desktop. After time offline, or when a relay was slow or down, a stretch of posts could be skipped with nothing to show for it. Satori now remembers which periods each relay has answered for and goes back for the rest. Where no relay answers, a row in the timeline says "Some posts may be missing here." and lets you try again. It works in columns and without JavaScript. The first scroll through older posts after this update asks relays for more than usual.
 - **`blossom:` picture links show as pictures** (#43), instead of a long line of text. Satori looks on the servers in the link, then on the poster's own, and only shows a file that is exactly the one named. A `blossom:` video plays from the server its link names.
 
+- **Pictures and videos open in a lightbox,** as on desktop. Click a picture, or the button in a video's corner, to see it over the whole window. The arrow keys or ‹ and › go to the post's others, Save keeps the original file, and Escape, ✕ or a click beside it closes. Without JavaScript, a picture still opens by itself in a new tab.
+
 ### Changed
 
 - **Uploads lose their private details first** (#42). Phones record where and when a photo or video was taken, and on what device. Satori now removes that before uploading JPEG, PNG, WebP and GIF pictures and MP4 and MOV videos, without lowering the quality. Any subtitles in a video are removed too, because some drones write their position there, and HDR photos are sent in standard range. Files Satori can't clean aren't uploaded, and it says so. WebM and MKV videos aren't cleaned yet, so they still go up as they are.
@@ -27,6 +29,7 @@ Photos you upload no longer say where you took them, and your timeline goes back
 - **Slow relays no longer mean an empty feed.** A first visit to Articles or Polls could say nobody had posted, while Satori was still asking. It now keeps loading.
 - **Notifications light the dot at once after you sign in again.** Until the server restarted, they could take up to 15 minutes to.
 - **Words of a deleted post** no longer linger in Notifications.
+- **YouTube videos play in the post again,** and "Check again" under a slow thread or profile works.
 - **New stays New.** Filtering notifications by kind or time counted as another visit, so everything moved to Earlier.
 - **Large photos taken upright** on a phone no longer lie on their side.
 - **Links to other files on media servers,** such as PDFs, stay links instead of becoming an empty picture.

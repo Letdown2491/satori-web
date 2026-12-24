@@ -36,7 +36,7 @@ The browser loads two scripts. I wrote both for Satori, but neither depends on i
 The rest is ordinary hypermedia. An action returns new HTML and helm.js swaps it into
 place. An optimistic state is just a CSS class flipped on click and corrected when the
 server replies. Infinite scroll is an "older" link that fires when it scrolls into view;
-the lightbox is pure CSS. Because none of it is custom client code, it degrades to plain
+a click on a picture loads the lightbox into the page, and closing it empties that spot again. Because none of it is custom client code, it degrades to plain
 links and forms, and it is all reusable.
 
 ## What's in it

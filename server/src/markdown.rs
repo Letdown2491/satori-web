@@ -14,6 +14,7 @@ use nostr::prelude::*;
 use pulldown_cmark::{CowStr, Event as Md, Options, Parser, Tag, TagEnd};
 use satori_core::manager::Profile;
 
+use crate::lightbox::{self, Item, Set};
 use crate::render;
 
 /// Markdown as safe HTML.
@@ -36,7 +37,12 @@ pub fn to_html(text: &str, author: &PublicKey, profiles: &HashMap<PublicKey, Pro
                 Md::Text(t) | Md::Code(t) => alt.push_str(&t),
                 Md::End(TagEnd::Image) => {
                     let (src, alt) = image.take().unwrap_or_default();
-                    out.push(Md::Html(CowStr::from(picture(&src, &alt, author))));
+                    out.push(Md::Html(CowStr::from(picture(
+                        &src,
+                        &alt,
+                        author,
+                        in_link > 0,
+                    ))));
                 }
                 _ => {}
             }
@@ -133,15 +139,21 @@ fn link_open(dest: &str) -> String {
     "<a>".to_string()
 }
 
-fn picture(src: &str, alt: &str, author: &PublicKey) -> String {
+/// A picture, which opens in the lightbox unless its author made it a link.
+fn picture(src: &str, alt: &str, author: &PublicKey, linked: bool) -> String {
     if !crate::media::loadable(src) {
         return escape(alt);
     }
-    format!(
-        "<img src=\"{}\" alt=\"{}\" loading=\"lazy\" decoding=\"async\">",
-        escape(&crate::media::picture_url(src, author)),
-        escape(alt)
-    )
+    let img = html! {
+        img src=(crate::media::picture_url(src, author)) alt=(alt) loading="lazy" decoding="async";
+    };
+    if linked {
+        return img.into_string();
+    }
+    let item = Item::picture(src, alt);
+    let label = alt.trim().is_empty().then_some("Open the picture");
+    let set = Set::new(vec![item.clone()], author);
+    lightbox::link(&set, &item, "prose-media", label, img).into_string()
 }
 
 #[cfg(test)]
@@ -189,6 +201,13 @@ mod tests {
         let hash = "ab".repeat(32);
         let blossom = md(&format!("![tea](blossom:{hash}.jpg) ![no](blossom:12)"));
         assert_eq!(blossom.matches("<img").count(), 1, "{blossom}");
+        // It opens larger, unless it's a link already.
+        assert!(out.contains("h-target=\"#lightbox\""), "{out}");
+        let linked = md("[![a](https://a.example/a.png)](https://a.example/)");
+        assert!(
+            linked.contains("<img") && !linked.contains("lightbox"),
+            "{linked}"
+        );
         assert!(
             !out.contains("127.0.0.1"),
             "an internal address isn't fetched: {out}"

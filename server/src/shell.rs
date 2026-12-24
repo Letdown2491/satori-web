@@ -389,6 +389,8 @@ fn frame(
                     // private lists) to the extension.
                     div h-get="/signer/next" h-trigger="every 3s" h-swap="none" h-push-url="false" {}
                 }
+                // Where a picture or video opens (lightbox.rs).
+                div id="lightbox" {}
                 (toasts())
                 // What an action on a post says afterwards: a repost's
                 // countdown and Undo, or why it didn't go through.

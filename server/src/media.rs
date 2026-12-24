@@ -6,6 +6,7 @@
 //! their other servers, NIP-B7), videos through `/video`, which hands the
 //! browser's range requests to the core's guarded range proxy.
 
+use crate::lightbox::{self, Item, Set};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
@@ -93,7 +94,7 @@ fn is_audio(url: &str) -> bool {
 }
 
 /// The file extension of a URL's last path segment, lowercase.
-fn ext(url: &str) -> Option<String> {
+pub fn ext(url: &str) -> Option<String> {
     let path = url.split(['?', '#']).next().unwrap_or("");
     let last = path.rsplit('/').next().unwrap_or("");
     let (stem, ext) = last.rsplit_once('.')?;
@@ -340,6 +341,7 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
     }
     let shown = &assets[..assets.len().min(MAX_SHOWN)];
     let more = assets.len() - shown.len();
+    let set = Set::of(assets, author);
     let count = match shown.len() {
         1 => "one",
         2 => "two",
@@ -355,15 +357,15 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
                             // Named by the picture's description, or as a
                             // picture when it has none.
                             @let src = format!("{}&s=1", picture_url(url, author));
-                            a class="media-link" href=(src) target="_blank" rel="noopener"
-                                aria-label=[alt.as_deref().is_none_or(|a| a.trim().is_empty()).then_some("Open the picture")] {
+                            @let label = alt.as_deref().is_none_or(|a| a.trim().is_empty()).then_some("Open the picture");
+                            (lightbox::link(&set, &Item::picture(url, ""), "media-link", label, html! {
                                 img src=(src) alt=(alt.as_deref().unwrap_or("")) loading="lazy" decoding="async"
                                     width=[dim.map(|(w, _)| w)] height=[dim.map(|(_, h)| h)];
                                 @if let Some(pct) = hidden {
                                     span class="tall-note" { "Tall image, " (pct) "% hidden. Open it to see it all." }
                                 }
                                 @if more > 0 && i == shown.len() - 1 { span class="media-more" { "+" (more) } }
-                            }
+                            }))
                             // The description its author gave, behind a
                             // quiet badge (design.md, Media).
                             @if let Some(alt) = alt.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
@@ -380,16 +382,7 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
                         }
                     }
                     Asset::YouTube { url, id } => { (youtube(url, id)) }
-                    Asset::Video { url, poster, dim } => {
-                        // Nothing loads until you press play. Its size
-                        // holds from the first paint: the post's, or 16:9
-                        // until the browser knows better.
-                        video class={ "media-item " (shape(*dim)) } controls preload="none" playsinline
-                            width=[dim.map(|(w, _)| w)] height=[dim.map(|(_, h)| h)]
-                            poster=[poster.as_deref().map(|p| picture_url(p, author))] src=(video_url(url)) {
-                            a href=(url) target="_blank" rel="noopener noreferrer nofollow" { "Open the video" }
-                        }
-                    }
+                    Asset::Video { .. } => { (lightbox::video(&set, a)) }
                 }
             }
         }
@@ -416,7 +409,7 @@ fn tall_hidden(dim: Option<(u32, u32)>) -> Option<u32> {
 /// a few common ones to the size its post gives, 16:9 without one. A
 /// class, not a style, because the page's CSP refuses inline styles;
 /// the video itself fits inside with `contain`.
-fn shape(dim: Option<(u32, u32)>) -> &'static str {
+pub fn shape(dim: Option<(u32, u32)>) -> &'static str {
     const SHAPES: [(&str, f64); 6] = [
         ("r9x16", 16.0 / 9.0),
         ("r3x4", 4.0 / 3.0),
@@ -444,8 +437,8 @@ fn youtube(url: &str, id: &str) -> Markup {
     html! {
         div class="media-item yt" id={ "yt-" (id) } {
             img src=(thumb) alt="" loading="lazy" decoding="async";
-            a class="yt-play" href=(url) target="_blank" rel="noopener noreferrer nofollow"
-                h-get={ "/yt/" (id) } h-target={ "#yt-" (id) } h-swap="outer" h-push-url="false" {
+            a class="yt-play" href={ "/yt/" (id) } title=(url) target="_blank" rel="noopener noreferrer nofollow"
+                h-get h-target={ "#yt-" (id) } h-swap="outer" h-push-url="false" {
                 span class="yt-button" aria-hidden="true" { "▶" }
                 span class="visually-hidden" { "Play the YouTube video" }
             }
@@ -490,7 +483,7 @@ pub fn picture_url(url: &str, author: &PublicKey) -> String {
     )
 }
 
-fn video_url(url: &str) -> String {
+pub fn video_url(url: &str) -> String {
     crate::render::img_url(url, false).replacen("/img?", "/video?", 1)
 }
 
