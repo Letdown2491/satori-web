@@ -6,7 +6,8 @@
 //! Results follow the typing: a short pause swaps just the results in
 //! place. Enter is an ordinary search, so its address can be shared and
 //! works without JavaScript. Something that is already an address (an
-//! npub, a note, an nevent) opens instead of being searched for.
+//! npub, a note, an nevent) opens instead of being searched for. A private
+//! key goes nowhere.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -17,14 +18,15 @@ use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
 use satori_core::manager::{FeedEvent, Profile};
+use satori_core::tripwire::has_private_key;
 use serde::Deserialize;
 
 use crate::pages::actions::Mine;
 use crate::pages::post::{self, Place};
 use crate::render;
 use crate::shell::{self, Nav};
-use crate::state::App;
 use crate::state::Shared;
+use crate::state::{App, Flash};
 
 /// How long a search waits for the relays.
 const DEADLINE: Duration = Duration::from_secs(8);
@@ -62,9 +64,21 @@ impl Tab {
     }
 }
 
+const PRIVATE_KEY: &str = "That looks like a private key (nsec…), so Satori didn't search for it. Clear it, and never share it with anyone.";
+
 /// GET /search: the page, or with a query, its results.
-pub async fn page(State(app): State<Shared>, Query(sq): Query<SearchQuery>) -> Response {
+pub async fn page(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Query(sq): Query<SearchQuery>,
+) -> Response {
     let q = sq.q.trim().to_string();
+    if has_private_key(&q) {
+        // Back to an empty search, so the key isn't left in the address,
+        // the title or the field.
+        app.flash(Flash::Error(PRIVATE_KEY.into()));
+        return shell::load(&headers, "/search");
+    }
     if let Some(to) = address(&q) {
         return Redirect::to(&to).into_response();
     }
@@ -106,6 +120,15 @@ pub async fn live(
     Query(sq): Query<SearchQuery>,
 ) -> Response {
     let q = sq.q.trim().to_string();
+    if has_private_key(&q) {
+        if !shell::is_helm_request(&headers) {
+            app.flash(Flash::Error(PRIVATE_KEY.into()));
+            return Redirect::to("/search").into_response();
+        }
+        return shell::fragment(html! {
+            p class="notice error" role="alert" { (PRIVATE_KEY) }
+        });
+    }
     if !shell::is_helm_request(&headers) {
         return Redirect::to(&format!("/search?q={}&tab={}", urlencode(&q), sq.tab.key()))
             .into_response();

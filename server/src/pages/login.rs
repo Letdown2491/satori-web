@@ -289,7 +289,7 @@ pub async fn nip07_verify(State(app): State<Shared>, body: Bytes) -> Response {
 /// helm.js and hext.js, so the answer says to replace the whole page, as a
 /// successful sign-in does; otherwise the page kept the old form and the
 /// reason never showed.
-fn refused(msg: &str) -> Response {
+pub(crate) fn refused(msg: &str) -> Response {
     shell::whole_page(shell::bare("Sign in", form(Some(msg))), "/login")
 }
 

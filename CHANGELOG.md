@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Security
+
+- **A private key pasted by mistake goes nowhere.** If you paste your private key (nsec) into search, a post, a reply, a comment, a message or any other form, Satori now stops and warns you. Search was the worst case: it searches as you type, so the key went to the search relays after a short pause.
+
 ## [0.12.1] - 2026-12-24
 
 Videos you upload lose private details in a few places 0.12.0 missed.
