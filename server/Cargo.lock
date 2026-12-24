@@ -2033,7 +2033,7 @@ dependencies = [
 [[package]]
 name = "nostr-lmdb"
 version = "0.45.3"
-source = "git+https://github.com/Letdown2491/satori-desktop?rev=df74247ceca5ecf1a4da384f03021e1d7be1eb50#df74247ceca5ecf1a4da384f03021e1d7be1eb50"
+source = "git+https://github.com/Letdown2491/satori-desktop?rev=ca7f3d5451f99acfe6d72c5334a8917ee4626625#ca7f3d5451f99acfe6d72c5334a8917ee4626625"
 dependencies = [
  "async-utility",
  "flatbuffers",
@@ -2870,7 +2870,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 [[package]]
 name = "satori-core"
 version = "0.21.0"
-source = "git+https://github.com/Letdown2491/satori-desktop?rev=df74247ceca5ecf1a4da384f03021e1d7be1eb50#df74247ceca5ecf1a4da384f03021e1d7be1eb50"
+source = "git+https://github.com/Letdown2491/satori-desktop?rev=ca7f3d5451f99acfe6d72c5334a8917ee4626625#ca7f3d5451f99acfe6d72c5334a8917ee4626625"
 dependencies = [
  "base64 0.22.1",
  "bech32",
