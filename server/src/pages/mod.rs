@@ -5,6 +5,7 @@ pub mod columns;
 pub mod compose;
 pub mod drafts;
 pub mod edit_profile;
+pub mod gaps;
 pub mod home;
 pub mod kinds;
 pub mod library;

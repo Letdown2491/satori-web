@@ -405,7 +405,7 @@ async fn posts(app: &App, pk: PublicKey, late: bool) -> Markup {
                 } @else if g.notes.is_empty() {
                     p class="state" { "No posts yet." }
                 } @else {
-                    (post::list(&g, &mine, |until| format!("{link}?until={until}")))
+                    (post::list(&g, &mine, None, |until| format!("{link}?until={until}")))
                 }
             }
         }
@@ -500,7 +500,7 @@ async fn older(
                 a class="button" href={ (link) "?until=" (until) "&seen=" (seen.unwrap_or("")) } { "Retry" }
             }
         } @else {
-            (post::list(&g, &mine, |u| format!("{link}?until={u}")))
+            (post::list(&g, &mine, None, |u| format!("{link}?until={u}")))
         }
     };
     let mut res = if fragment {

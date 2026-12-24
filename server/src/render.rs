@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
 use satori_core::manager::Profile;
+use satori_core::nip::bud10;
 use serde::Deserialize;
 
 use crate::state::Shared;
@@ -131,6 +132,8 @@ pub struct ImgQuery {
     t: Option<String>,
     /// The post's author: a dead Blossom address heals from their servers.
     a: Option<String>,
+    /// Say so when it can't be found: the post hides its address.
+    s: Option<String>,
 }
 
 /// `/img?u=<url>`: the core fetches the picture (blocking private and
@@ -145,7 +148,7 @@ pub async fn img(State(app): State<Shared>, Query(q): Query<ImgQuery>) -> Respon
     };
     let got = tokio::time::timeout(Duration::from_secs(15), rx.recv()).await;
     let Ok(Some(Ok(image))) = got else {
-        return blank();
+        return if q.s.is_some() { missing() } else { blank() };
     };
     let (bytes, mime) = match (q.t.is_some(), image.thumb) {
         (true, Some(thumb)) => (thumb, "image/png"),
@@ -192,10 +195,28 @@ const BLANK_PNG: &[u8] = &[
 /// shows the tile's own background rather than a broken-image icon (0.7's
 /// serveBlank). Not cached: it may load next time.
 fn blank() -> Response {
-    let mut res = BLANK_PNG.into_response();
+    stand_in(BLANK_PNG, "image/png")
+}
+
+/// The same for a picture in a post, in words. It has its own background,
+/// since a picture doesn't know the page's theme, and room at its sides,
+/// since a gallery crops to its middle.
+const MISSING_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="480" height="270" viewBox="0 0 480 270"><rect width="480" height="270" fill="#3a362f"/><text x="240" y="140" text-anchor="middle" font-family="Inter, sans-serif" font-size="15" fill="#e6dec9">This picture isn't available.</text></svg>"##;
+
+fn missing() -> Response {
+    stand_in(MISSING_SVG.as_bytes(), "image/svg+xml")
+}
+
+fn stand_in(bytes: &'static [u8], mime: &'static str) -> Response {
+    let mut res = bytes.into_response();
     let h = res.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    // Never a document, as for the pictures themselves.
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; sandbox"),
+    );
     res
 }
 
@@ -228,7 +249,7 @@ fn linked(text: &str, profiles: &HashMap<PublicKey, Profile>, hidden: &[String])
     let mut plain = String::new();
     let mut rest = text;
     while !rest.is_empty() {
-        let next = ["https://", "http://", "nostr:"]
+        let next = ["https://", "http://", "nostr:", "blossom:"]
             .iter()
             .filter_map(|p| rest.find(p))
             .min();
@@ -253,12 +274,18 @@ fn linked(text: &str, profiles: &HashMap<PublicKey, Profile>, hidden: &[String])
             word = &word[..word.len() - 1];
         }
         let consumed = at + word.len();
-        if hidden.iter().any(|h| h == word) {
+        if hidden.iter().any(|h| crate::media::same_file(h, word)) {
             rest = &rest[consumed..];
             continue;
         }
         let link = if let Some(id) = word.strip_prefix("nostr:") {
             mention(id, profiles)
+        } else if bud10::is_link(word) {
+            // By its hash and file type. One that names no server has no
+            // address to open, and stays as written.
+            bud10::web_address(word).zip(bud10::label(word)).map(|(href, label)| {
+                html! { a href=(href) target="_blank" rel="noopener noreferrer nofollow" { (label) } }
+            })
         } else if word.len() > "https://".len() {
             Some(
                 html! { a href=(word) target="_blank" rel="noopener noreferrer nofollow" { (shorten_url(word)) } },
@@ -440,6 +467,35 @@ mod tests {
         assert!(html.ends_with(" &lt;b&gt;"), "text stays escaped: {html}");
         // Not at a word's start: left as text.
         assert_eq!(content("xhttps://a.b", &none).into_string(), "xhttps://a.b");
+    }
+
+    #[test]
+    fn blossom_links_in_posts() {
+        const H: &str = "1aa5cbda3bfa7ee875418062e5e8cf4078d573c480b7bab9cedb564a00307da1";
+        let none = HashMap::new();
+        let link = format!("blossom:{H}.jpg?xs=b.example");
+        // Shown under the words: its address isn't in them.
+        let html = content_without(&format!("tea {link}"), &none, std::slice::from_ref(&link));
+        assert_eq!(html.into_string(), "tea");
+        // Played from its web address, the link hides too.
+        let web = format!("https://b.example/{H}.jpg");
+        let html = content_without(&format!("tea {link}"), &none, &[web]);
+        assert_eq!(html.into_string(), "tea");
+        // Not shown: a short link.
+        let html = content(&link, &none).into_string();
+        assert!(
+            html.contains(&format!("href=\"https://b.example/{H}.jpg\"")),
+            "{html}"
+        );
+        assert!(html.contains(">1aa5cbda….jpg</a>"), "{html}");
+        // No server, or not a link at all: as written.
+        for text in [
+            format!("blossom:{H}"),
+            "blossom:season".into(),
+            "a blossom: x".into(),
+        ] {
+            assert_eq!(content(&text, &none).into_string(), text);
+        }
     }
 
     #[test]

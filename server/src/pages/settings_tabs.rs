@@ -502,7 +502,7 @@ async fn posting_tab(app: &App) -> Markup {
                 button { "Save" }
             }
         }))
-        (group("Media servers", &format!("Where your pictures and videos are stored (Blossom). Each upload goes to all of them, so a picture outlives any one server. Without any, Satori uses {}.", satori_core::upload::DEFAULT_BLOSSOM_SERVER.trim_start_matches("https://")), html! {
+        (group("Media servers", &format!("Where your pictures and videos are stored (Blossom). Uploads go to the first one in the list. Without any, Satori uses {}.", satori_core::upload::DEFAULT_BLOSSOM_SERVER.trim_start_matches("https://")), html! {
             form class="settings-row stack" method="post" action="/settings/media-servers" {
                 label for="media-servers" class="visually-hidden" { "Media servers, one per line" }
                 textarea id="media-servers" name="servers" rows="3" placeholder="https://blossom.example.com" { (media_servers.join("\n")) }

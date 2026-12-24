@@ -15,6 +15,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
+use satori_core::nip::bud10;
 use satori_core::video_proxy::RangeProxy;
 use serde::Deserialize;
 
@@ -110,24 +111,50 @@ fn is_video(url: &str) -> bool {
     matches!(ext(url).as_deref(), Some("mp4" | "webm" | "mov" | "m4v"))
 }
 
+/// Where a player gets a file: a `blossom:` link's (#43) is at the first
+/// server it names, and one that names none has nowhere to play from.
+pub fn playable(url: &str) -> Option<String> {
+    if bud10::is_link(url) {
+        bud10::web_address(url)
+    } else {
+        Some(url.to_owned())
+    }
+}
+
+/// Whether `/img` can load it: a web address the core's guard allows, or
+/// a well-formed `blossom:` link.
+fn loadable(url: &str) -> bool {
+    satori_core::media::is_safe_media_url(url) || bud10::parse(url).is_some()
+}
+
+/// Whether two addresses are one file: the same, or a `blossom:` link and
+/// another address of its hash.
+pub fn same_file(a: &str, b: &str) -> bool {
+    a == b
+        || ((bud10::is_link(a) || bud10::is_link(b))
+            && satori_core::media::blossom_target(a)
+                .zip(satori_core::media::blossom_target(b))
+                .is_some_and(|((a, _), (b, _))| a == b))
+}
+
 /// A post's media, in reading order, each once.
 pub fn assets(ev: &Event) -> Vec<Asset> {
     let mut out: Vec<Asset> = Vec::new();
     let metas = satori_core::nip::imeta::parse(ev);
     let push = |a: Asset, out: &mut Vec<Asset>| {
-        if !out.iter().any(|o| o.url() == a.url()) && satori_core::media::is_safe_media_url(a.url())
-        {
+        if !out.iter().any(|o| same_file(o.url(), a.url())) && loadable(a.url()) {
             out.push(a);
         }
     };
     for word in ev.content.split_whitespace() {
         let url = word.trim_end_matches(['.', ',', '!', '?', ')', ';', ':', '"', '\'']);
-        if !(url.starts_with("https://") || url.starts_with("http://")) {
+        if !(url.starts_with("https://") || url.starts_with("http://") || bud10::is_link(url)) {
             continue;
         }
-        let meta = metas.iter().find(|m| m.url == url);
+        let meta = metas.iter().find(|m| same_file(&m.url, url));
         let mime = meta.and_then(|m| m.mime.as_deref()).unwrap_or("");
-        let blob = satori_core::media::blossom_target(url).is_some();
+        // A bare hash says nothing about the file; most are pictures.
+        let blob = satori_core::media::blossom_target(url).is_some_and(|(_, ext)| ext.is_empty());
         if let Some(id) = youtube_id(url) {
             if !out.iter().any(|o| o.url() == url) {
                 out.push(Asset::YouTube {
@@ -138,12 +165,12 @@ pub fn assets(ev: &Event) -> Vec<Asset> {
             continue;
         }
         let asset = if mime.starts_with("audio/") || (mime.is_empty() && is_audio(url)) {
-            Asset::Audio {
-                url: url.to_owned(),
-            }
+            let Some(url) = playable(url) else { continue };
+            Asset::Audio { url }
         } else if mime.starts_with("video/") || (mime.is_empty() && is_video(url)) {
+            let Some(url) = playable(url) else { continue };
             Asset::Video {
-                url: url.to_owned(),
+                url,
                 poster: meta.and_then(|m| m.poster.clone()),
                 dim: meta.and_then(|m| m.dim),
             }
@@ -168,16 +195,22 @@ pub fn assets(ev: &Event) -> Vec<Asset> {
 pub fn tagged_assets(ev: &Event, audio: bool) -> Vec<Asset> {
     let mut out: Vec<Asset> = Vec::new();
     for m in satori_core::nip::imeta::parse(ev) {
-        if out.iter().any(|o| o.url() == m.url) || !satori_core::media::is_safe_media_url(&m.url) {
+        if out.iter().any(|o| same_file(o.url(), &m.url)) || !loadable(&m.url) {
             continue;
         }
         let mime = m.mime.as_deref().unwrap_or("");
         let asset = if audio || mime.starts_with("audio/") || (mime.is_empty() && is_audio(&m.url))
         {
-            Asset::Audio { url: m.url.clone() }
+            let Some(url) = playable(&m.url) else {
+                continue;
+            };
+            Asset::Audio { url }
         } else if mime.starts_with("video/") || (mime.is_empty() && is_video(&m.url)) {
+            let Some(url) = playable(&m.url) else {
+                continue;
+            };
             Asset::Video {
-                url: m.url.clone(),
+                url,
                 poster: m.poster.clone(),
                 dim: m.dim,
             }
@@ -204,7 +237,7 @@ pub fn file_asset(ev: &Event) -> Option<Asset> {
                 .flatten()
         })
     };
-    let url = tag("url").filter(|u| satori_core::media::is_safe_media_url(u))?;
+    let url = tag("url").filter(|u| loadable(u))?;
     let mime = tag("m").unwrap_or_default();
     let dim = tag("dim").and_then(|d| {
         let (w, h) = d.split_once('x')?;
@@ -212,10 +245,12 @@ pub fn file_asset(ev: &Event) -> Option<Asset> {
     });
     Some(
         if mime.starts_with("audio/") || (mime.is_empty() && is_audio(&url)) {
-            Asset::Audio { url }
+            Asset::Audio {
+                url: playable(&url)?,
+            }
         } else if mime.starts_with("video/") || (mime.is_empty() && is_video(&url)) {
             Asset::Video {
-                url,
+                url: playable(&url)?,
                 poster: tag("thumb").or_else(|| tag("image")),
                 dim,
             }
@@ -257,9 +292,10 @@ pub fn gallery(assets: &[Asset], author: &PublicKey) -> Markup {
                         div class={ "media-item" @if hidden.is_some() { " tall" } } {
                             // Named by the picture's description, or as a
                             // picture when it has none.
-                            a class="media-link" href=(picture_url(url, author)) target="_blank" rel="noopener"
+                            @let src = format!("{}&s=1", picture_url(url, author));
+                            a class="media-link" href=(src) target="_blank" rel="noopener"
                                 aria-label=[alt.as_deref().is_none_or(|a| a.trim().is_empty()).then_some("Open the picture")] {
-                                img src=(picture_url(url, author)) alt=(alt.as_deref().unwrap_or("")) loading="lazy" decoding="async"
+                                img src=(src) alt=(alt.as_deref().unwrap_or("")) loading="lazy" decoding="async"
                                     width=[dim.map(|(w, _)| w)] height=[dim.map(|(_, h)| h)];
                                 @if let Some(pct) = hidden {
                                     span class="tall-note" { "Tall image, " (pct) "% hidden. Open it to see it all." }
@@ -573,6 +609,69 @@ mod tests {
             ],
             "a page stays a link, repeats show once, nothing local"
         );
+    }
+
+    const HASH: &str = "1aa5cbda3bfa7ee875418062e5e8cf4078d573c480b7bab9cedb564a00307da1";
+
+    #[test]
+    fn a_blossom_link_is_a_picture() {
+        // With servers and a file type, as posted, or only the hash.
+        for link in [
+            format!("blossom:{HASH}.jpg?xs=b.example&sz=5"),
+            format!("blossom:{HASH}"),
+        ] {
+            let got = assets(&note(&format!("look {link}, nice"), vec![]));
+            assert!(
+                matches!(got.as_slice(), [Asset::Picture { url, .. }] if *url == link),
+                "{link}: {got:?}"
+            );
+        }
+        for not in [
+            "blossom:1234.jpg".to_string(),
+            "blossom:".into(),
+            format!("blossom:{HASH}x"),
+            format!("blossom:{HASH}.pdf?xs=b.example"),
+        ] {
+            assert_eq!(assets(&note(&not, vec![])), vec![], "{not}");
+        }
+        // The same in a post that keeps its files in tags.
+        let imeta = |url: String| {
+            Tag::parse([
+                "imeta".to_string(),
+                format!("url {url}"),
+                "m image/jpeg".into(),
+            ])
+            .unwrap()
+        };
+        let link = format!("blossom:{HASH}.jpg?xs=b.example");
+        let tagged = tagged_assets(&note("", vec![imeta(link)]), false);
+        assert!(matches!(tagged.as_slice(), [Asset::Picture { .. }]));
+        assert!(tagged_assets(&note("", vec![imeta("blossom:12".into())]), false).is_empty());
+    }
+
+    #[test]
+    fn a_blossom_video_plays_from_the_server_it_names() {
+        let ev = note(&format!("blossom:{HASH}.mp4?xs=b.example"), vec![]);
+        let got = assets(&ev);
+        assert!(
+            matches!(got.as_slice(), [Asset::Video { url, .. }] if *url == format!("https://b.example/{HASH}.mp4")),
+            "{got:?}"
+        );
+        assert!(assets(&note(&format!("blossom:{HASH}.mp4"), vec![])).is_empty());
+    }
+
+    #[test]
+    fn a_file_named_two_ways_shows_once() {
+        let ev = note(
+            &format!("https://a.example/{HASH}.jpg blossom:{HASH}.jpg?xs=b.example"),
+            vec![],
+        );
+        assert_eq!(assets(&ev).len(), 1);
+        // Two web addresses are two pictures, as before.
+        assert!(!same_file(
+            &format!("https://a.example/{HASH}.jpg"),
+            &format!("https://b.example/{HASH}.jpg")
+        ));
     }
 
     #[test]

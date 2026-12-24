@@ -11,7 +11,7 @@ use satori_core::manager::{FeedEvent, FeedRx, Profile};
 use tokio::time::Instant;
 
 use crate::pages::actions::{self, Mine};
-use crate::pages::post_menu;
+use crate::pages::{gaps, post_menu};
 use crate::render;
 
 /// What a feed or thread gathered: posts and the profiles to name them.
@@ -28,6 +28,11 @@ pub struct Gathered {
     pub gap: bool,
     /// The read finished, rather than the page running out of time.
     pub complete: bool,
+    /// The parts of this page's period no relay answered for, oldest
+    /// first. None until the core has said (`pages::gaps`).
+    pub gaps: Option<Vec<satori_core::checked::Span>>,
+    /// The core started again from the newest posts (`FeedEvent::Restart`).
+    pub restarted: bool,
 }
 
 /// Where a post is shown, which decides its details (design.md, Posts).
@@ -212,7 +217,14 @@ fn replying_to(ev: &Event, profiles: &HashMap<PublicKey, Profile>) -> Markup {
 /// A feed's posts, then what comes after them: the next page, which loads
 /// by itself as it nears the screen (a plain link without JavaScript), or
 /// the ensō at the end of history. `older` makes the next page's address.
-pub fn list(g: &Gathered, mine: &Mine, older: impl Fn(u64) -> String) -> Markup {
+///
+/// `slot` is for a feed whose gaps show as rows (`pages::gaps`).
+pub fn list(
+    g: &Gathered,
+    mine: &Mine,
+    slot: Option<&gaps::Slot>,
+    older: impl Fn(u64) -> String,
+) -> Markup {
     let oldest = g.notes.last().map(|e| e.created_at.as_secs());
     let next = oldest.map(|until| {
         // `until` includes its own second, so the posts this page ends on
@@ -225,11 +237,18 @@ pub fn list(g: &Gathered, mine: &Mine, older: impl Fn(u64) -> String) -> Markup 
             .collect();
         format!("{}&seen={}", older(until), seen.join(","))
     });
+    let (cards, ends_in_gap) = match slot {
+        Some(slot) => gaps::cards(g, mine, slot),
+        None => (
+            html! { @for ev in &g.notes { (card(ev, &g.profiles, Place::Feed, Some(mine))) } },
+            false,
+        ),
+    };
     html! {
-        @for ev in &g.notes { (card(ev, &g.profiles, Place::Feed, Some(mine))) }
+        (cards)
         (counts_loader(&g.notes))
         @match (g.has_more, next) {
-            (Some(false), _) | (_, None) => (caught_up()),
+            (Some(false), _) | (_, None) => { @if !ends_in_gap { (caught_up()) } }
             (_, Some(next)) => {
                 // It replaces itself (`this`), so two feeds on one page,
                 // as columns are, each page down on their own.
@@ -293,7 +312,16 @@ const GRACE: Duration = Duration::from_millis(350);
 
 /// Read a feed channel until it's done, or until a short grace after the
 /// first posts, or until the deadline when none come.
-pub async fn gather(mut rx: FeedRx, deadline: Duration) -> Gathered {
+pub async fn gather(rx: FeedRx, deadline: Duration) -> Gathered {
+    read(rx, deadline, Some(GRACE)).await
+}
+
+/// Read a feed channel to its end, or until the deadline.
+pub async fn gather_all(rx: FeedRx, deadline: Duration) -> Gathered {
+    read(rx, deadline, None).await
+}
+
+async fn read(mut rx: FeedRx, deadline: Duration, grace: Option<Duration>) -> Gathered {
     let mut notes: HashMap<EventId, Event> = HashMap::new();
     let mut g = Gathered::default();
     let start = Instant::now();
@@ -312,14 +340,16 @@ pub async fn gather(mut rx: FeedRx, deadline: Duration) -> Gathered {
             FeedEvent::Restart(p) => {
                 // More arrived than one load shows: start again from the newest.
                 notes.clear();
+                g.restarted = true;
                 add(&mut notes, &mut g, p.notes, p.profiles);
             }
             FeedEvent::Older(p, more) => {
                 add(&mut notes, &mut g, p.notes, p.profiles);
                 g.has_more = Some(more);
                 g.complete = true;
-                break;
+                // Its gaps come right after it, from a feed that has any.
             }
+            FeedEvent::Gaps { gaps, .. } => g.gaps = Some(gaps),
             FeedEvent::Replies(es, ps) | FeedEvent::Comments(es, ps) => {
                 add(&mut notes, &mut g, es, ps)
             }
@@ -332,8 +362,10 @@ pub async fn gather(mut rx: FeedRx, deadline: Duration) -> Gathered {
             FeedEvent::Failed(e) => g.failed = Some(e),
             _ => {}
         }
-        if !notes.is_empty() || !g.ancestors.is_empty() {
-            until = until.min(Instant::now() + GRACE);
+        if let Some(grace) = grace
+            && (!notes.is_empty() || !g.ancestors.is_empty() || g.has_more.is_some())
+        {
+            until = until.min(Instant::now() + grace);
         }
     }
     g.notes = notes.into_values().collect();
@@ -651,7 +683,7 @@ mod tests {
             has_more: Some(true),
             ..Default::default()
         };
-        let html = list(&page, &Mine::empty(), |u| format!("/?until={u}")).into_string();
+        let html = list(&page, &Mine::empty(), None, |u| format!("/?until={u}")).into_string();
         // The next page's address is on the sentinel after the posts.
         let next = html
             .split("class=\"more\"")
@@ -691,10 +723,62 @@ mod tests {
             has_more: Some(false),
             ..Default::default()
         };
-        let html = list(&last, &Mine::empty(), |u| format!("/?until={u}")).into_string();
+        let html = list(&last, &Mine::empty(), None, |u| format!("/?until={u}")).into_string();
         assert!(
             html.contains("Caught up.") && !html.contains("id=\"more\""),
             "{html}"
         );
+    }
+
+    /// The core says where posts may be missing right after the page they
+    /// belong to, and an older page's ending used to be read before that.
+    #[tokio::test(start_paused = true)]
+    async fn a_page_is_read_to_its_gaps() {
+        let post = note(&Keys::generate(), 10, "the post");
+        let page = || satori_core::manager::FeedPage {
+            notes: vec![post.clone()],
+            profiles: vec![],
+        };
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        // Older pages may take longer than the core's reads do.
+        tokio::spawn({
+            let page = page();
+            async move {
+                tokio::time::sleep(Duration::from_secs(14)).await;
+                tx.send(FeedEvent::Older(page, false)).ok();
+                let (looked, gaps) = ((0, 20), vec![(0, 5)]);
+                tx.send(FeedEvent::Gaps { looked, gaps }).ok();
+            }
+        });
+        let g = gather(rx, gaps::FILL_READ).await;
+        assert_eq!((g.notes.len(), g.has_more), (1, Some(false)));
+        assert_eq!(g.gaps, Some(vec![(0, 5)]));
+
+        // The end is a gap, so it isn't "Caught up."
+        let feed = crate::pages::home::Feed::follows();
+        let slot = gaps::Slot {
+            feed: &feed,
+            place: crate::pages::home::Place::Home,
+            first: false,
+        };
+        let end = |g: &Gathered| {
+            list(g, &Mine::empty(), Some(&slot), |u| format!("/?until={u}")).into_string()
+        };
+        let html = end(&g);
+        assert!(html.contains("Load missing posts") && !html.contains("Caught up."));
+        let whole = Gathered {
+            gaps: Some(vec![]),
+            ..g
+        };
+        assert!(end(&whole).contains("Caught up."));
+
+        // Home's first page doesn't wait for the relays' part.
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tx.send(FeedEvent::Loaded(page())).ok();
+        let start = Instant::now();
+        let g = gather(rx, Duration::from_secs(4)).await;
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(!g.notes.is_empty() && g.gaps.is_none());
+        drop(tx);
     }
 }

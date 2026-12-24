@@ -152,12 +152,15 @@ async fn column(app: &App, i: usize, col: &Column, look: Look) -> Markup {
                 }
             }
         }
-        Column::Notifications => html! {
+        Column::Notifications => {
+            let notifications = crate::pages::notifications::column(app).await;
+            html! {
             section class=(class) id={ "col-" (i) } aria-label="Notifications" {
                 div class="column-head" { h2 { "Notifications" } (close) }
-                (crate::pages::notifications::column(app))
+                (notifications)
             }
-        },
+            }
+        }
         Column::Search => html! {
             section class=(class) id={ "col-" (i) } aria-label="Search" {
                 div class="column-head" { h2 { "Search" } (close) }

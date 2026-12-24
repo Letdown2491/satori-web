@@ -24,6 +24,7 @@ use serde::Deserialize;
 use crate::form::Form;
 use crate::pages::actions::{Mine, oob};
 use crate::pages::compose::{At, Status};
+use crate::pages::gaps::{FILL_READ, Slot};
 use crate::pages::post;
 use crate::pages::relays::{relay_url, urlencode};
 use crate::pages::settings::{prefs, update_prefs};
@@ -210,7 +211,7 @@ impl Feed {
         parts.join("&")
     }
 
-    fn url(&self) -> String {
+    pub(crate) fn url(&self) -> String {
         let q = self.query();
         if q.is_empty() {
             "/".into()
@@ -229,7 +230,7 @@ impl Feed {
         }
     }
 
-    fn kinds(&self) -> Vec<Kind> {
+    pub(crate) fn kinds(&self) -> Vec<Kind> {
         self.ty
             .map(FeedType::kinds)
             .unwrap_or_else(satori_core::store::visible_kinds)
@@ -270,9 +271,11 @@ impl Feed {
 #[derive(Deserialize, Default)]
 pub struct HomeQuery {
     /// Show posts older than this (Unix seconds): the next page down.
-    until: Option<u64>,
+    pub(crate) until: Option<u64>,
     /// Posts the previous page showed (`post::list`).
-    seen: Option<String>,
+    pub(crate) seen: Option<String>,
+    /// The column the next page down is for.
+    pub(crate) col: Option<usize>,
     pub(crate) tag: Option<String>,
     pub(crate) relay: Option<String>,
     pub(crate) r#type: Option<String>,
@@ -310,8 +313,24 @@ impl Place {
         }
     }
 
+    /// The place's part of an address.
+    pub(crate) fn query(self) -> String {
+        match self {
+            Place::Home => String::new(),
+            Place::Column(i) => format!("col={i}"),
+        }
+    }
+
+    /// The address of `feed`'s page below `until`, for this place.
+    fn older_url(self, feed: &Feed, until: u64) -> String {
+        match self {
+            Place::Home => feed.older_url(until),
+            Place::Column(_) => format!("{}&{}", feed.older_url(until), self.query()),
+        }
+    }
+
     /// What makes an id this place's own.
-    fn suffix(self) -> String {
+    pub(crate) fn suffix(self) -> String {
         match self {
             Place::Home => String::new(),
             Place::Column(i) => format!("-{i}"),
@@ -334,6 +353,7 @@ pub async fn page(
             older(
                 &app,
                 &feed,
+                q.col.map_or(Place::Home, Place::Column),
                 until,
                 q.seen.as_deref(),
                 shell::is_fragment_request(&headers),
@@ -367,6 +387,12 @@ pub(crate) async fn posts(app: &App, feed: &Feed, place: Place) -> Markup {
     post::fill_profiles(&app.core, &mut g).await;
     let mine = Mine::now(app);
     let newest = g.notes.iter().map(|e| e.created_at.as_secs()).max();
+    let slot = Slot {
+        feed,
+        place,
+        first: true,
+    };
+    let gaps = g.gaps.as_ref().is_some_and(|gaps| !gaps.is_empty());
     let empty = match (&feed.source, feed.ty) {
         (Source::Follows, None) => "No posts yet. Follow people to see their posts here.",
         (Source::Follows, Some(_)) => "None of the people you follow have posted this yet.",
@@ -381,10 +407,10 @@ pub(crate) async fn posts(app: &App, feed: &Feed, place: Place) -> Markup {
             }
         }
         (new_posts(app, feed, newest, 0, place))
-        @if g.notes.is_empty() && g.failed.is_none() {
+        @if g.notes.is_empty() && g.failed.is_none() && !gaps {
             p class="state" { (empty) }
         } @else {
-            div class="feed" { (post::list(&g, &mine, |until| feed.older_url(until))) }
+            div class="feed" { (post::list(&g, &mine, Some(&slot), |until| place.older_url(feed, until))) }
         }
     }
 }
@@ -490,8 +516,20 @@ pub(crate) fn remember(source: &Source) {
 
 /// The page below `until`. With JavaScript it's a fragment that replaces
 /// the "Older posts" link it came from; without, a page of its own.
-async fn older(app: &App, feed: &Feed, until: u64, seen: Option<&str>, fragment: bool) -> Response {
-    let mut g = post::gather(feed.older(app, until), post::RELAY_READ).await;
+async fn older(
+    app: &App,
+    feed: &Feed,
+    place: Place,
+    until: u64,
+    seen: Option<&str>,
+    fragment: bool,
+) -> Response {
+    let wait = match feed.source {
+        // The core fills the page before it sends it (D183).
+        Source::Follows => FILL_READ,
+        _ => post::RELAY_READ,
+    };
+    let mut g = post::gather(feed.older(app, until), wait).await;
     post::drop_seen(&mut g, seen);
     post::fill_profiles(&app.core, &mut g).await;
     if g.has_more.is_none() && g.failed.is_none() && !matches!(feed.source, Source::Relay(_)) {
@@ -499,7 +537,16 @@ async fn older(app: &App, feed: &Feed, until: u64, seen: Option<&str>, fragment:
         g.failed = Some("The relays didn't answer in time.".into());
     }
     let mine = Mine::now(app);
-    let again = format!("{}&seen={}", feed.older_url(until), seen.unwrap_or(""));
+    let again = format!(
+        "{}&seen={}",
+        place.older_url(feed, until),
+        seen.unwrap_or("")
+    );
+    let slot = Slot {
+        feed,
+        place,
+        first: false,
+    };
     let list = html! {
         @if let Some(e) = &g.failed {
             div class="notice error" role="alert" id="more" {
@@ -508,7 +555,7 @@ async fn older(app: &App, feed: &Feed, until: u64, seen: Option<&str>, fragment:
                 a class="button" href=(again) { "Retry" }
             }
         } @else {
-            (post::list(&g, &mine, |until| feed.older_url(until)))
+            (post::list(&g, &mine, Some(&slot), |until| place.older_url(feed, until)))
         }
     };
     let mut res = if fragment {
@@ -539,7 +586,13 @@ fn pill_hidden(app: &App) -> bool {
 
 /// The slot the pill shows in, which asks every so often whether posts
 /// newer than `since` have come. Nothing while the pill is hidden.
-fn new_posts(app: &App, feed: &Feed, since: Option<u64>, n: usize, place: Place) -> Markup {
+pub(crate) fn new_posts(
+    app: &App,
+    feed: &Feed,
+    since: Option<u64>,
+    n: usize,
+    place: Place,
+) -> Markup {
     let Some(since) = since else {
         return html! {};
     };

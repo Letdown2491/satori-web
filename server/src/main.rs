@@ -73,6 +73,8 @@ fn main() {
         held_reposts: Default::default(),
         notif_unread: Default::default(),
         notif_seen_before: Default::default(),
+        notif_pending: Default::default(),
+        notif_parents: Default::default(),
         videos: Default::default(),
         attachments: Default::default(),
         gif_results: Default::default(),
@@ -223,6 +225,8 @@ fn main() {
         .route("/e/{id}/pin", post(pages::post_menu::pin))
         .route("/e/{id}/engagement", get(pages::post_menu::engagement))
         .route("/counts", get(pages::post::counts))
+        .route("/missing", get(pages::gaps::load))
+        .route("/missing/check", get(pages::gaps::check))
         .route("/new", get(pages::compose::page))
         .route("/post", post(pages::compose::submit))
         .route("/new/redraw", post(pages::compose::redraw))

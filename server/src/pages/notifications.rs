@@ -14,13 +14,14 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue};
 use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
-use satori_core::manager::{FeedEvent, Live, ParentNote, Profile, SuppressedNotif};
+use satori_core::manager::{FeedEvent, FeedRx, Live, ParentNote, Profile, SuppressedNotif};
 use satori_core::nip::{comment, nip10};
 use serde::Deserialize;
+use tokio::time::Instant;
 
 use crate::pages::actions::Mine;
 use crate::pages::post::note_id;
@@ -33,6 +34,8 @@ use crate::state::{App, Shared};
 const RELAY_READ: Duration = Duration::from_secs(8);
 /// How long the posts the notifications are about may take to load.
 const PARENTS_READ: Duration = Duration::from_secs(3);
+/// The same for a list shown at once.
+const PARENTS_FIRST: Duration = Duration::from_millis(300);
 /// The safety net under the live subscription.
 const RECHECK: Duration = Duration::from_secs(15 * 60);
 /// The first check waits for the account's first feed to load.
@@ -90,6 +93,11 @@ pub struct NotifQuery {
     /// Shown in a column: its links change only the column.
     #[serde(default)]
     col: bool,
+    /// The list is on the page: wait for what the relays add to it.
+    #[serde(default)]
+    rest: bool,
+    /// The date of the last row on the page.
+    floor: Option<u64>,
 }
 
 /// Desktop's time windows (views/notifications.rs NotifWindow).
@@ -112,52 +120,54 @@ fn address(window: &str, only: Option<What>) -> String {
     }
 }
 
-/// The page, with the list loading into it: relays take a few seconds.
+/// The page, with the notifications the store has. What the relays add
+/// comes after, by itself with JavaScript.
 pub async fn page(
     State(app): State<Shared>,
     Query(q): Query<NotifQuery>,
     headers: HeaderMap,
 ) -> Response {
     if q.list && shell::is_fragment_request(&headers) {
-        return shell::fragment(list(&app, &q).await);
+        return if q.rest {
+            rest(&app, &q).await
+        } else {
+            shell::fragment(saved(&app, &q).await)
+        };
     }
     // A column's link opened without JavaScript is the page itself.
     let q = NotifQuery { col: false, ..q };
-    // What counts as new is what came after your last visit.
-    let seen_before = satori_core::read_state::load().notif;
-    app.core.mark_notifications_seen();
-    app.notif_unread.store(false, Ordering::SeqCst);
-    app.notif_seen_before.store(seen_before, Ordering::SeqCst);
-    let (win, _) = window(&q);
-    let only = q.only.as_deref().and_then(What::from_key);
-    let here = address(win, only);
+    visit(&app, q.window.is_some());
     let body = if q.list {
-        list(&app, &q).await
+        // Asked for without JavaScript: the whole answer at once.
+        let got = read(app.core.notifications(), RELAY_READ, true).await;
+        draw(&app, &q, got, Stage::Final).await
     } else {
-        html! {
-            div id="notifs" h-get={ (here) "&list=true" } h-trigger="load" h-target="#notifs" h-swap="outer" {
-                (render::skeleton("Loading notifications…"))
-                noscript { p class="state" { a href={ (here) "&list=true" } { "Show notifications" } } }
-            }
-        }
+        saved(&app, &q).await
     };
     shell::page(&app, "Notifications", Nav::Notifications, body)
 }
 
-/// Notifications as a column (desktop's, D68): the list loads into it,
-/// and opening it counts as a visit, as opening the page does.
-pub fn column(app: &App) -> Markup {
-    app.notif_seen_before
-        .store(satori_core::read_state::load().notif, Ordering::SeqCst);
+/// Opening Notifications marks them seen. What counts as new is what came
+/// after the visit before this one; `within`, a chip or a time window, is
+/// still the same visit.
+fn visit(app: &App, within: bool) {
+    let before = satori_core::read_state::load().notif;
     app.core.mark_notifications_seen();
     app.notif_unread.store(false, Ordering::SeqCst);
-    let here = "/notifications?window=7d&list=true&col=true";
-    html! {
-        div id="notifs" h-get=(here) h-trigger="load" h-target="#notifs" h-swap="outer" {
-            (render::skeleton("Loading notifications…"))
-            noscript { p class="state" { a href="/notifications" { "Show notifications" } } }
-        }
+    if !within || app.notif_seen_before.load(Ordering::SeqCst) == 0 {
+        app.notif_seen_before.store(before, Ordering::SeqCst);
     }
+}
+
+/// Notifications as a column (desktop's, D68). Opening it counts as a
+/// visit, as opening the page does.
+pub async fn column(app: &App) -> Markup {
+    visit(app, false);
+    let q = NotifQuery {
+        col: true,
+        ..Default::default()
+    };
+    saved(app, &q).await
 }
 
 /// A link within the list: to the page, or in a column, to the list
@@ -174,34 +184,150 @@ fn link(href: &str, col: bool) -> (String, Option<&'static str>, Option<&'static
     }
 }
 
-/// The list: the core's last word within the wait, newest first, split
-/// into New and Earlier.
-async fn list(app: &App, q: &NotifQuery) -> Markup {
-    let mut rx = app.core.notifications();
-    let mut found: Option<(Vec<Event>, Vec<Profile>)> = None;
-    let mut failed = false;
-    let mut complete = false;
-    let stop = tokio::time::sleep(RELAY_READ);
-    tokio::pin!(stop);
-    loop {
-        tokio::select! {
-            ev = rx.recv() => match ev {
-                Some(FeedEvent::Notifications(list, profiles)) => found = Some((list, profiles)),
-                Some(FeedEvent::Failed(_)) => failed = true,
-                Some(_) => {}
-                None => { complete = true; break; }
-            },
-            _ = &mut stop => break,
+/// What the core has sent of one answer.
+#[derive(Default)]
+struct Got {
+    /// The last list it sent: the store's, then the relays' added to it.
+    list: Option<(Vec<Event>, Vec<Profile>)>,
+    failed: bool,
+    /// It has said everything.
+    done: bool,
+    /// The rest of it, while there's more to come.
+    rx: Option<FeedRx>,
+}
+
+/// Read a notifications answer: its first list, or `all` of it.
+async fn read(mut rx: FeedRx, wait: Duration, all: bool) -> Got {
+    let mut got = Got::default();
+    let stop = Instant::now() + wait;
+    while let Ok(ev) = tokio::time::timeout_at(stop, rx.recv()).await {
+        match ev {
+            Some(FeedEvent::Notifications(list, profiles)) => {
+                got.list = Some((list, profiles));
+                if !all {
+                    break;
+                }
+            }
+            Some(FeedEvent::Failed(_)) => got.failed = true,
+            Some(_) => {}
+            None => {
+                got.done = true;
+                return got;
+            }
         }
     }
-    let Some((mut notes, list_profiles)) = found else {
+    got.rx = Some(rx);
+    got
+}
+
+/// An answer whose list was shown before the relays had their say, kept
+/// for the page to come back for. One slot: one person uses the server,
+/// and a second page just asks again.
+pub type Pending = Option<(Instant, FeedRx)>;
+
+/// A page comes back for the rest at once; one that didn't never will.
+const PENDING_KEPT: Duration = Duration::from_secs(20);
+
+/// The list as the store has it, and the piece that asks for the rest.
+async fn saved(app: &App, q: &NotifQuery) -> Markup {
+    let mut got = read(app.core.notifications(), RELAY_READ, false).await;
+    if let Some(rx) = got.rx.take() {
+        *app.notif_pending.lock().unwrap() = Some((Instant::now(), rx));
+    }
+    let stage = if got.done { Stage::Final } else { Stage::Saved };
+    draw(app, q, got, stage).await
+}
+
+/// The same list with what the relays added, merged into the page row by
+/// row (`morph`), so nothing the reader has in view is redrawn or moves.
+async fn rest(app: &App, q: &NotifQuery) -> Response {
+    let pending = app.notif_pending.lock().unwrap().take();
+    let rx = match pending {
+        Some((at, rx)) if at.elapsed() < PENDING_KEPT => rx,
+        _ => app.core.notifications(),
+    };
+    let got = read(rx, RELAY_READ, true).await;
+    if got.list.is_none() {
+        // The saved ones are on the page already.
+        return shell::fragment(html! {
+            div id="notifs-rest" { (unfinished(q)) }
+        });
+    }
+    let mut res = shell::fragment(draw(app, q, got, Stage::Final).await);
+    let h = res.headers_mut();
+    h.insert("H-Retarget", HeaderValue::from_static("#notifs"));
+    // A morph merges children into the target's, so it gets the list
+    // without its own wrapper.
+    h.insert("H-Reselect", HeaderValue::from_static("#notifs"));
+    h.insert("H-Reswap", HeaderValue::from_static("morph"));
+    res
+}
+
+/// Under a list the relays may still have more for.
+fn unfinished(q: &NotifQuery) -> Markup {
+    let (win, _) = window(q);
+    let only = q.only.as_deref().and_then(What::from_key);
+    let (href, target, swap) = link(&address(win, only), q.col);
+    html! {
+        p class="state quiet" { "More may still be coming in from relays. " a href=(href) h-target=[target] h-swap=[swap] { "Check again" } }
+    }
+}
+
+/// Asks for what the relays add to a list from the store. `floor` is the
+/// date of its last row: what is shown stays.
+fn asking(q: &NotifQuery, floor: Option<u64>) -> Markup {
+    let (win, _) = window(q);
+    let here = address(win, q.only.as_deref().and_then(What::from_key));
+    let mut url = format!("{here}&list=true&rest=true&col={}", q.col);
+    if let Some(floor) = floor {
+        url.push_str(&format!("&floor={floor}"));
+    }
+    html! {
+        div id="notifs-rest" h-get=(url) h-trigger="load" h-target="this" h-swap="outer" h-push-url="false" {
+            p class="state quiet" {
+                span class="needs-js" role="status" { "Checking the relays for more…" }
+                noscript { "The relays may have more. " a href={ (here) "&list=true" } { "Check them" } }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stage {
+    /// What the store has; the relays are still being asked.
+    Saved,
+    /// Everything there will be.
+    Final,
+}
+
+/// The rows a window and its cutoff keep: those since `cutoff`, at most
+/// [`SHOWN`], and always down to `floor`, the last row already on the page.
+fn keep(notes: &mut Vec<Event>, cutoff: u64, only: Option<What>, floor: Option<u64>) -> Counts {
+    let cutoff = floor.map_or(cutoff, |f| cutoff.min(f));
+    notes.retain(|ev| ev.created_at.as_secs() >= cutoff);
+    let mut counts = [0usize; What::ALL.len()];
+    for ev in notes.iter() {
+        counts[what(ev) as usize] += 1;
+    }
+    if let Some(w) = only {
+        notes.retain(|ev| what(ev) == w);
+    }
+    let shown = floor.map_or(0, |f| {
+        notes.partition_point(|ev| ev.created_at.as_secs() >= f)
+    });
+    notes.truncate(shown.max(SHOWN));
+    counts
+}
+
+type Counts = [usize; What::ALL.len()];
+
+/// The list: newest first, split into New and Earlier.
+async fn draw(app: &App, q: &NotifQuery, got: Got, stage: Stage) -> Markup {
+    let complete = got.done && !got.failed;
+    let Some((mut notes, list_profiles)) = got.list else {
         return html! {
             div id="notifs" {
-                @if failed {
-                    p class="state" { "Couldn't load notifications. " a href="/notifications" { "Try again" } }
-                } @else {
-                    p class="state" { "Nothing yet. Replies, mentions and zaps on your posts show up here." }
-                }
+                p class="state" { "Couldn't load notifications. " a href="/notifications" { "Try again" } }
             }
         };
     };
@@ -210,15 +336,7 @@ async fn list(app: &App, q: &NotifQuery) -> Markup {
     let (win, secs) = window(q);
     let only = q.only.as_deref().and_then(What::from_key);
     let cutoff = Timestamp::now().as_secs().saturating_sub(secs);
-    notes.retain(|ev| ev.created_at.as_secs() >= cutoff);
-    let mut counts = [0usize; What::ALL.len()];
-    for ev in &notes {
-        counts[what(ev) as usize] += 1;
-    }
-    if let Some(w) = only {
-        notes.retain(|ev| what(ev) == w);
-    }
-    notes.truncate(SHOWN);
+    let counts = keep(&mut notes, cutoff, only, q.floor);
     let suppressed = app.core.suppressed_notifications();
     let mine = Mine::now(app);
     let mut profiles: HashMap<PublicKey, Profile> =
@@ -243,7 +361,12 @@ async fn list(app: &App, q: &NotifQuery) -> Markup {
         ids.dedup();
         ids
     };
-    let parents = parents(app, parent_ids).await;
+    let wait = match stage {
+        // The rest of the page brings what this doesn't have in time.
+        Stage::Saved => PARENTS_FIRST,
+        Stage::Final => PARENTS_READ,
+    };
+    let parents = parents(app, parent_ids, wait).await;
     let me = app.core.pubkey();
     let seen_before = app.notif_seen_before.load(Ordering::SeqCst);
     let split = notes
@@ -253,7 +376,9 @@ async fn list(app: &App, q: &NotifQuery) -> Markup {
     html! {
         div id="notifs" {
             (strip(win, only, &counts, q.col))
-            @if notes.is_empty() {
+            @if notes.is_empty() && stage == Stage::Saved {
+                (render::skeleton("Loading notifications…"))
+            } @else if notes.is_empty() {
                 p class="state" {
                     @if only.is_some() || secs < WINDOWS[2].1 { "Nothing in this time." }
                     @else { "Nothing yet. Replies, mentions and zaps on your posts show up here." }
@@ -267,24 +392,31 @@ async fn list(app: &App, q: &NotifQuery) -> Markup {
                 @if split > 0 { h2 class="section-label" { "Earlier" } }
                 @for ev in &notes[split..] { (row(ev, &profiles, &parents, me, &mine)) }
             }
-            @if !complete {
-                @let (href, target, swap) = link(&address(win, only), q.col);
-                p class="state quiet" { "More may still be coming in from relays. " a href=(href) h-target=[target] h-swap=[swap] { "Check again" } }
+            @if stage == Stage::Saved {
+                (asking(q, notes.last().map(|ev| ev.created_at.as_secs())))
+            } @else if !complete {
+                (unfinished(q))
             }
             (receipts(&suppressed, &profiles))
         }
     }
 }
 
-async fn parents(app: &App, ids: Vec<String>) -> HashMap<String, ParentNote> {
+/// The posts the notifications are about. Those shown last are kept, so
+/// the list has them at once the next time: the core answers only when it
+/// has asked the relays for the ones that are gone.
+async fn parents(app: &App, ids: Vec<String>, wait: Duration) -> HashMap<String, ParentNote> {
     if ids.is_empty() {
         return HashMap::new();
     }
+    let mut found = app.notif_parents.lock().unwrap().clone();
+    found.retain(|id, _| ids.contains(id));
     let mut rx = app.core.load_parents(ids);
-    match tokio::time::timeout(PARENTS_READ, rx.recv()).await {
-        Ok(Some(FeedEvent::Parents(map))) => map,
-        _ => HashMap::new(),
+    if let Ok(Some(FeedEvent::Parents(map))) = tokio::time::timeout(wait, rx.recv()).await {
+        found.extend(map);
     }
+    *app.notif_parents.lock().unwrap() = found.clone();
+    found
 }
 
 /// The window picker and a chip for each kind of notification in the
@@ -545,7 +677,8 @@ fn row(
     };
     let about = parent.as_ref().and_then(|p| parents.get(p).map(|n| (p, n)));
     html! {
-        article class="post notif" id=[own_words.then(|| crate::pages::actions::post_dom_id(&ev.id))] {
+        // An id on every row, so the relays' answer merges into the page.
+        article class="post notif" id=(if own_words { crate::pages::actions::post_dom_id(&ev.id) } else { format!("notif-{}", ev.id.to_hex()) }) {
             div class="body" {
                 header {
                     (glyph(ev))
@@ -621,5 +754,71 @@ mod tests {
         let reacted = EventId::from_byte_array([2; 32]);
         let ev = note(vec![Tag::event(root), Tag::event(reacted)], Kind::Reaction);
         assert_eq!(parent_id(&ev), Some(reacted.to_hex()));
+    }
+
+    fn at(secs: u64, kind: Kind) -> Event {
+        let keys = Keys::generate();
+        let unsigned =
+            UnsignedEvent::new(keys.public_key(), Timestamp::from(secs), kind, vec![], "hi");
+        keys.sign_event(unsigned).unwrap()
+    }
+
+    /// The saved list shows at once, whatever the relays do; the rest is
+    /// read from the same answer later.
+    #[tokio::test(start_paused = true)]
+    async fn saved_notifications_dont_wait_for_relays() {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let saved = vec![at(10, Kind::TextNote)];
+        tx.send(FeedEvent::Notifications(saved.clone(), vec![]))
+            .ok();
+        let start = Instant::now();
+        let mut got = read(rx, RELAY_READ, false).await;
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert!(got.list.is_some() && !got.done);
+
+        let more = vec![at(20, Kind::TextNote), saved[0].clone()];
+        tx.send(FeedEvent::Notifications(more, vec![])).ok();
+        drop(tx);
+        let got = read(got.rx.take().unwrap(), RELAY_READ, true).await;
+        assert!(got.done && !got.failed);
+        assert_eq!(got.list.unwrap().0.len(), 2);
+    }
+
+    #[test]
+    fn what_is_on_the_page_stays() {
+        let page: Vec<Event> = (0..SHOWN as u64)
+            .map(|i| at(1_000 - i, Kind::TextNote))
+            .collect();
+        let floor = page.last().map(|ev| ev.created_at.as_secs());
+        // Ten more arrive, and the window has moved past the last rows.
+        let mut notes: Vec<Event> = (0..10).map(|i| at(1_010 - i, Kind::Reaction)).collect();
+        notes.extend(page.iter().cloned());
+        let mut fresh = notes.clone();
+        let counts = keep(&mut notes, 950, None, floor);
+        assert_eq!(notes.len(), SHOWN + 10);
+        assert_eq!(counts.iter().sum::<usize>(), SHOWN + 10);
+        // A new visit shows the window as it is.
+        keep(&mut fresh, 950, None, None);
+        assert_eq!(fresh.len(), 61);
+        // A chip shows its kind, and the counts stay the window's.
+        let counts = keep(&mut fresh, 950, Some(What::Reaction), None);
+        assert_eq!((fresh.len(), counts[What::Reaction as usize]), (10, 10));
+        assert_eq!(counts[What::Mention as usize], 51);
+    }
+
+    #[test]
+    fn the_rest_is_asked_for_as_shown() {
+        let q = NotifQuery {
+            window: Some("24h".into()),
+            only: Some("zaps".into()),
+            col: true,
+            ..Default::default()
+        };
+        let html = asking(&q, Some(7)).into_string();
+        assert!(
+            html.contains("/notifications?window=24h&amp;only=zaps&amp;list=true&amp;rest=true&amp;col=true&amp;floor=7"),
+            "{html}"
+        );
+        assert!(html.contains("<noscript>"), "{html}");
     }
 }

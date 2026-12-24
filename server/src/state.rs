@@ -35,6 +35,10 @@ pub struct App {
     /// Your last visit to Notifications before this one (Unix seconds):
     /// what came after it is New.
     pub notif_seen_before: AtomicU64,
+    /// The rest of a notifications answer, for the page that shows its start.
+    pub notif_pending: Mutex<crate::pages::notifications::Pending>,
+    /// The posts the notifications shown last are about.
+    pub notif_parents: Mutex<HashMap<String, satori_core::manager::ParentNote>>,
     /// The videos playing, each through the core's range proxy.
     pub videos: crate::media::Videos,
     /// Files attached to posts being written, by the compose form's key.

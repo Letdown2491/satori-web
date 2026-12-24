@@ -111,7 +111,7 @@ fn words_and_media(
 ) -> Markup {
     let mut assets = extra.to_vec();
     for a in media::assets(ev) {
-        if !assets.iter().any(|x| x.url() == a.url()) {
+        if !assets.iter().any(|x| media::same_file(x.url(), a.url())) {
             assets.push(a);
         }
     }
@@ -280,12 +280,12 @@ fn voice(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) -> Ma
     // NIP-A0: the words ARE the recording's address.
     let mut files = media::tagged_assets(ev, true);
     let url = ev.content.trim();
-    if files.is_empty() && satori_core::media::is_safe_media_url(url) {
-        files.push(Asset::Audio {
-            url: url.to_string(),
-        });
+    if files.is_empty()
+        && let Some(url) = media::playable(url).filter(|u| satori_core::media::is_safe_media_url(u))
+    {
+        files.push(Asset::Audio { url });
     }
-    let text = if files.iter().any(|f| f.url() == url) {
+    let text = if files.iter().any(|f| media::same_file(f.url(), url)) {
         ""
     } else {
         ev.content.as_str()

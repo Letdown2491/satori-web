@@ -15,6 +15,8 @@
 //! - `fixtures notify <ws-url> <note-hex>` has Alice and Bob answer the
 //!   tester's note on the running relay: a reply, a reaction, a repost
 //!   and a mention, for the notifications page.
+//! - `fixtures post <ws-url> <seconds-ago> <words>` has Alice post, dated
+//!   that long ago: for posts the server missed while the relay was away.
 //! - `fixtures wallet <ws-url>` runs a pretend Nostr Wallet Connect
 //!   wallet on the relay and prints its connection string. It answers
 //!   get_info and get_balance, and "pays" any invoice with a made-up
@@ -598,6 +600,18 @@ async fn main() {
             }
             println!("{}", carol.public_key().to_bech32().expect("npub"));
         }
+        [_, "post", url, ago, words] => {
+            // One post by Alice, dated `ago` seconds back: for a stretch
+            // the server missed while its relay was away (#45).
+            let alice = person("satori-web test alice");
+            let at = Timestamp::now().as_secs() - ago.parse::<u64>().expect("seconds");
+            let client = Client::default();
+            client.add_relay(*url).await.expect("relay");
+            client.connect().await;
+            let ev = sign(&alice, Kind::TextNote, words, vec![], at);
+            client.send_event(&ev).await.expect("send");
+            println!("post {}", ev.id.to_hex());
+        }
         [_, "wallet", url] => wallet(url).await,
         [_, "people"] => {
             for who in ["alice", "bob"] {
@@ -606,7 +620,7 @@ async fn main() {
             }
         }
         _ => panic!(
-            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures repost <ws-url> | fixtures payto <ws-url> | fixtures wallet <ws-url> | fixtures people"
+            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures repost <ws-url> | fixtures payto <ws-url> | fixtures post <ws-url> <seconds-ago> <words> | fixtures wallet <ws-url> | fixtures people"
         ),
     }
 }

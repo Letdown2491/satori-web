@@ -10,7 +10,7 @@ description = "Satori for the web: a single-user Nostr client server-rendered on
 # The core, pinned to a commit on satori-desktop's main (CONTRIBUTING.md,
 # "Setup"). For development, server/.cargo/config.toml points it at the
 # sibling checkout instead (CONTRIBUTING.md); that file is not committed.
-satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "43296060fc31b97719e3ec5955043b36c22f2ed5", features = ["browser"] }
+satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "df74247ceca5ecf1a4da384f03021e1d7be1eb50", features = ["browser"] }
 nostr = "0.45"
 axum = { version = "0.8", features = ["multipart"] }
 maud = { version = "0.27", features = ["axum"] }
@@ -33,9 +33,11 @@ image = { version = "0.25", default-features = false }
 [dev-dependencies]
 # examples/fixtures.rs: a relay in memory with test accounts in it.
 nostr-sdk = { version = "0.45", features = ["local-relay"] }
+# Tests that wait, without the wait.
+tokio = { version = "1", features = ["test-util"] }
 
 [patch.crates-io]
-nostr-lmdb = { git = "https://github.com/Letdown2491/satori-desktop", rev = "43296060fc31b97719e3ec5955043b36c22f2ed5" }
+nostr-lmdb = { git = "https://github.com/Letdown2491/satori-desktop", rev = "df74247ceca5ecf1a4da384f03021e1d7be1eb50" }
 
 [profile.release]
 lto = "thin"

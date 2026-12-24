@@ -216,7 +216,7 @@ pub async fn page(
         } @else if g.notes.is_empty() && q.until.is_none() {
             p class="state" { "This relay has no posts Satori can show." }
         } @else {
-            (post::list(&g, &mine, older))
+            (post::list(&g, &mine, None, older))
         }
     };
     if q.until.is_some() && shell::is_fragment_request(&headers) {
