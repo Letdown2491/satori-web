@@ -2,12 +2,13 @@
 //! tried with real-looking data without touching public relays or real
 //! accounts. Run the server on a network with no internet, beside this.
 //!
-//! - `fixtures serve <port> <ws-url>` runs the relay on `<port>` and loads
+//! - `fixtures serve <port> <ws-url> [missed]` runs the relay on `<port>` and loads
 //!   Alice and Bob: profiles, 60 and 20 posts across a week, a long post,
 //!   a mention, a link, a reply, a pinned post, a poll, an event, an
 //!   article and a quote, attestations of each shape seen on relays
 //!   (#40), plus the tester's relay list and follows (Alice and Bob).
-//!   `<ws-url>` is how the server reaches the relay.
+//!   `<ws-url>` is how the server reaches the relay. `[missed]` adds that
+//!   many posts by Alice, twenty a second, for a busy time offline.
 //! - `fixtures store <ws-url>` saves the tester's relay list into the
 //!   store at `$XDG_DATA_HOME/satori`, while the server is stopped, so
 //!   the core reads from and publishes to that relay.
@@ -377,7 +378,7 @@ async fn main() {
         .collect::<Vec<_>>()
         .as_slice()
     {
-        [_, "serve", port, url] => {
+        [_, "serve", port, url, rest @ ..] => {
             let relay = LocalRelay::builder()
                 .addr("0.0.0.0".parse().unwrap())
                 .port(port.parse().expect("port"))
@@ -386,6 +387,14 @@ async fn main() {
             let events = events(&tester(), url);
             let n = events.len();
             for ev in events {
+                relay.add_event(ev).await.expect("add");
+            }
+            // More than one load brings, for a server that was offline.
+            let missed = rest.first().map_or(0, |n| n.parse().expect("count"));
+            let (alice, now) = (person("satori-web test alice"), Timestamp::now().as_secs());
+            for i in 1..=missed {
+                let words = format!("Long night {i}");
+                let ev = sign(&alice, Kind::TextNote, &words, vec![], now - i / 20);
                 relay.add_event(ev).await.expect("add");
             }
             println!("relay on port {port} with {n} events, reached as {url}");
@@ -620,7 +629,7 @@ async fn main() {
             }
         }
         _ => panic!(
-            "usage: fixtures serve <port> <ws-url> | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures repost <ws-url> | fixtures payto <ws-url> | fixtures post <ws-url> <seconds-ago> <words> | fixtures wallet <ws-url> | fixtures people"
+            "usage: fixtures serve <port> <ws-url> [missed] | fixtures store <ws-url> | fixtures notify <ws-url> <note-hex> | fixtures media <ws-url> | fixtures videos <ws-url> | fixtures repost <ws-url> | fixtures payto <ws-url> | fixtures post <ws-url> <seconds-ago> <words> | fixtures wallet <ws-url> | fixtures people"
         ),
     }
 }

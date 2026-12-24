@@ -13,6 +13,7 @@ use satori_core::manager::Profile;
 use satori_core::nip::bud10;
 use serde::Deserialize;
 
+use crate::media::Files;
 use crate::state::Shared;
 
 pub fn npub(pk: &PublicKey) -> String {
@@ -139,7 +140,8 @@ pub struct ImgQuery {
 /// `/img?u=<url>`: the core fetches the picture (blocking private and
 /// local addresses, caching on disk) and the browser gets the bytes. `t=1`
 /// asks for the small rendition avatars use; `a=<author>` lets a dead
-/// Blossom address heal from the author's other servers (NIP-B7).
+/// Blossom address heal from the author's other servers (NIP-B7); `s=1`
+/// answers with a picture that says so when there is none.
 pub async fn img(State(app): State<Shared>, Query(q): Query<ImgQuery>) -> Response {
     let author = q.a.as_deref().and_then(|a| PublicKey::from_hex(a).ok());
     let mut rx = match author {
@@ -247,12 +249,29 @@ pub fn inline(text: &str, profiles: &HashMap<PublicKey, Profile>) -> Markup {
 fn linked(text: &str, profiles: &HashMap<PublicKey, Profile>, hidden: &[String]) -> Markup {
     let mut parts: Vec<Markup> = Vec::new();
     let mut plain = String::new();
+    let hidden_files = Files::of(hidden.iter().map(String::as_str));
+    // Where each kind of link comes next. Looked up again only once it's
+    // passed, so a long post is searched once, not once per link.
+    let lower = text.to_ascii_lowercase();
+    let find = |scheme: &str, from: usize| {
+        // `blossom:` in capitals is a link too; the others are as written.
+        let within = if scheme == "blossom:" { &lower } else { text };
+        within[from..].find(scheme).map(|i| from + i)
+    };
+    let mut links = ["https://", "http://", "nostr:", "blossom:"].map(|s| (s, find(s, 0)));
     let mut rest = text;
     while !rest.is_empty() {
-        let next = ["https://", "http://", "nostr:", "blossom:"]
+        let here = text.len() - rest.len();
+        for (scheme, at) in &mut links {
+            if at.is_some_and(|at| at < here) {
+                *at = find(scheme, here);
+            }
+        }
+        let next = links
             .iter()
-            .filter_map(|p| rest.find(p))
-            .min();
+            .filter_map(|(_, at)| *at)
+            .min()
+            .map(|at| at - here);
         let Some(at) = next else {
             plain.push_str(rest);
             break;
@@ -274,7 +293,7 @@ fn linked(text: &str, profiles: &HashMap<PublicKey, Profile>, hidden: &[String])
             word = &word[..word.len() - 1];
         }
         let consumed = at + word.len();
-        if hidden.iter().any(|h| crate::media::same_file(h, word)) {
+        if hidden_files.get(word).is_some() {
             rest = &rest[consumed..];
             continue;
         }
@@ -488,6 +507,9 @@ mod tests {
             "{html}"
         );
         assert!(html.contains(">1aa5cbda….jpg</a>"), "{html}");
+        let shout = link.replace("blossom:", "BLOSSOM:");
+        let html = content_without(&format!("tea {shout}"), &none, std::slice::from_ref(&shout));
+        assert_eq!(html.into_string(), "tea");
         // No server, or not a link at all: as written.
         for text in [
             format!("blossom:{H}"),

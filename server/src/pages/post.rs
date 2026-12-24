@@ -15,7 +15,7 @@ use crate::pages::{gaps, post_menu};
 use crate::render;
 
 /// What a feed or thread gathered: posts and the profiles to name them.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Gathered {
     pub notes: Vec<Event>,
     pub profiles: HashMap<PublicKey, Profile>,
@@ -25,12 +25,14 @@ pub struct Gathered {
     /// A thread's earlier posts, root first, and whether the walk stopped
     /// at a post no relay had.
     pub ancestors: Vec<Event>,
-    pub gap: bool,
+    pub ancestors_cut: bool,
     /// The read finished, rather than the page running out of time.
     pub complete: bool,
     /// The parts of this page's period no relay answered for, oldest
     /// first. None until the core has said (`pages::gaps`).
     pub gaps: Option<Vec<satori_core::checked::Span>>,
+    /// How far back that verdict goes.
+    pub looked_from: u64,
     /// The core started again from the newest posts (`FeedEvent::Restart`).
     pub restarted: bool,
 }
@@ -233,7 +235,7 @@ pub fn list(
             .notes
             .iter()
             .filter(|e| e.created_at.as_secs() == until)
-            .map(|e| e.id.to_hex()[..SEEN_ID].to_string())
+            .map(|e| actions::key(&e.id))
             .collect();
         format!("{}&seen={}", older(until), seen.join(","))
     });
@@ -260,17 +262,14 @@ pub fn list(
     }
 }
 
-/// How much of an id a `seen` list keeps: plenty to tell posts apart.
-const SEEN_ID: usize = 16;
-
 /// Leave out the posts the previous page already showed (`list`'s `seen`).
 pub fn drop_seen(g: &mut Gathered, seen: Option<&str>) {
     let Some(seen) = seen.filter(|s| !s.is_empty()) else {
         return;
     };
-    let seen: Vec<&str> = seen.split(',').filter(|s| s.len() == SEEN_ID).collect();
+    let seen: Vec<&str> = seen.split(',').filter(|s| actions::is_key(s)).collect();
     g.notes
-        .retain(|e| !seen.contains(&&e.id.to_hex()[..SEEN_ID]));
+        .retain(|e| !seen.contains(&actions::key(&e.id).as_str()));
 }
 
 pub fn caught_up() -> Markup {
@@ -313,64 +312,122 @@ const GRACE: Duration = Duration::from_millis(350);
 /// Read a feed channel until it's done, or until a short grace after the
 /// first posts, or until the deadline when none come.
 pub async fn gather(rx: FeedRx, deadline: Duration) -> Gathered {
-    read(rx, deadline, Some(GRACE)).await
+    let mut reading = Reading::new(rx);
+    reading.first(deadline).await;
+    reading.page()
 }
 
-/// Read a feed channel to its end, or until the deadline.
+/// Read a feed channel to its last word, or until the deadline.
 pub async fn gather_all(rx: FeedRx, deadline: Duration) -> Gathered {
-    read(rx, deadline, None).await
+    let mut reading = Reading::new(rx);
+    reading.on(deadline).await;
+    reading.page()
 }
 
-async fn read(mut rx: FeedRx, deadline: Duration, grace: Option<Duration>) -> Gathered {
-    let mut notes: HashMap<EventId, Event> = HashMap::new();
-    let mut g = Gathered::default();
-    let start = Instant::now();
-    let mut until = start + deadline;
-    loop {
-        let ev = match tokio::time::timeout_at(until, rx.recv()).await {
-            Ok(Some(ev)) => ev,
-            Ok(None) => {
-                g.complete = true;
-                break;
-            }
-            Err(_) => break,
-        };
-        match ev {
-            FeedEvent::Loaded(p) => add(&mut notes, &mut g, p.notes, p.profiles),
-            FeedEvent::Restart(p) => {
-                // More arrived than one load shows: start again from the newest.
-                notes.clear();
-                g.restarted = true;
-                add(&mut notes, &mut g, p.notes, p.profiles);
-            }
-            FeedEvent::Older(p, more) => {
-                add(&mut notes, &mut g, p.notes, p.profiles);
-                g.has_more = Some(more);
-                g.complete = true;
-                // Its gaps come right after it, from a feed that has any.
-            }
-            FeedEvent::Gaps { gaps, .. } => g.gaps = Some(gaps),
-            FeedEvent::Replies(es, ps) | FeedEvent::Comments(es, ps) => {
-                add(&mut notes, &mut g, es, ps)
-            }
-            FeedEvent::Ancestors(es, ps, gap) => {
-                g.ancestors = es;
-                g.gap = gap;
-                g.profiles.extend(ps.into_iter().map(|p| (p.pubkey, p)));
-            }
-            FeedEvent::Profiles(ps) => g.profiles.extend(ps.into_iter().map(|p| (p.pubkey, p))),
-            FeedEvent::Failed(e) => g.failed = Some(e),
-            _ => {}
-        }
-        if let Some(grace) = grace
-            && (!notes.is_empty() || !g.ancestors.is_empty() || g.has_more.is_some())
-        {
-            until = until.min(Instant::now() + grace);
+/// A feed channel and what it has sent so far. A page shows what came
+/// first, and a later request can read on from there.
+pub struct Reading {
+    rx: FeedRx,
+    notes: HashMap<EventId, Event>,
+    g: Gathered,
+}
+
+impl Reading {
+    pub fn new(rx: FeedRx) -> Self {
+        Self {
+            rx,
+            notes: HashMap::new(),
+            g: Gathered::default(),
         }
     }
-    g.notes = notes.into_values().collect();
-    g.notes.sort_by_key(|e| std::cmp::Reverse(e.created_at));
-    g
+
+    /// Read enough to show: until a short grace after the first posts, or
+    /// the deadline.
+    pub async fn first(&mut self, deadline: Duration) {
+        self.read(deadline, Some(GRACE)).await;
+    }
+
+    /// Read on, until the core has said everything or `wait` is over.
+    pub async fn on(&mut self, wait: Duration) {
+        self.read(wait, None).await;
+    }
+
+    /// The core has said everything about this page's period.
+    pub fn done(&self) -> bool {
+        self.g.complete || self.g.gaps.is_some() || self.g.failed.is_some()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.notes.is_empty()
+    }
+
+    /// The core's verdict goes back to `shown`, the last post on a page. A
+    /// feed that has none has nothing more to say.
+    pub fn covers(&self, shown: Option<u64>) -> bool {
+        self.g.gaps.is_none() || shown.is_none_or(|at| self.g.looked_from <= at)
+    }
+
+    /// What has come so far, newest first. Posts of one second keep one
+    /// order, whichever request draws them.
+    pub fn page(&self) -> Gathered {
+        let mut g = self.g.clone();
+        g.notes = self.notes.values().cloned().collect();
+        g.notes
+            .sort_by_key(|e| (std::cmp::Reverse(e.created_at), e.id));
+        g
+    }
+
+    async fn read(&mut self, deadline: Duration, grace: Option<Duration>) {
+        let (notes, g) = (&mut self.notes, &mut self.g);
+        let mut until = Instant::now() + deadline;
+        loop {
+            let ev = match tokio::time::timeout_at(until, self.rx.recv()).await {
+                Ok(Some(ev)) => ev,
+                Ok(None) => {
+                    g.complete = true;
+                    break;
+                }
+                Err(_) => break,
+            };
+            match ev {
+                FeedEvent::Loaded(p) => add(notes, g, p.notes, p.profiles),
+                FeedEvent::Restart(p) => {
+                    // More arrived than one load shows: start again from the newest.
+                    notes.clear();
+                    g.restarted = true;
+                    add(notes, g, p.notes, p.profiles);
+                }
+                FeedEvent::Older(p, more) => {
+                    add(notes, g, p.notes, p.profiles);
+                    g.has_more = Some(more);
+                    g.complete = true;
+                    // Its gaps come right after it, from a feed that has any.
+                }
+                FeedEvent::Gaps { looked, gaps } => {
+                    g.looked_from = looked.0;
+                    g.gaps = Some(gaps);
+                    // The last word on a period.
+                    if grace.is_none() {
+                        break;
+                    }
+                }
+                FeedEvent::Replies(es, ps) | FeedEvent::Comments(es, ps) => add(notes, g, es, ps),
+                FeedEvent::Ancestors(es, ps, cut) => {
+                    g.ancestors = es;
+                    g.ancestors_cut = cut;
+                    g.profiles.extend(ps.into_iter().map(|p| (p.pubkey, p)));
+                }
+                FeedEvent::Profiles(ps) => g.profiles.extend(ps.into_iter().map(|p| (p.pubkey, p))),
+                FeedEvent::Failed(e) => g.failed = Some(e),
+                _ => {}
+            }
+            if let Some(grace) = grace
+                && (!notes.is_empty() || !g.ancestors.is_empty() || g.has_more.is_some())
+            {
+                until = until.min(Instant::now() + grace);
+            }
+        }
+    }
 }
 
 fn add(notes: &mut HashMap<EventId, Event>, g: &mut Gathered, es: Vec<Event>, ps: Vec<Profile>) {
@@ -534,7 +591,7 @@ const COUNTS_MAX: usize = 60;
 const COUNTS_WAIT: Duration = Duration::from_secs(8);
 
 /// The id a card shows: a repost's post, or the post itself.
-fn shown_id(ev: &Event) -> EventId {
+pub fn shown_id(ev: &Event) -> EventId {
     repost_inner(ev).map_or(ev.id, |inner| inner.id)
 }
 
@@ -698,7 +755,7 @@ mod tests {
             .replace("&amp;", "&");
         assert_eq!(
             next,
-            format!("/?until=100&seen={}", &shown[1].id.to_hex()[..SEEN_ID])
+            format!("/?until=100&seen={}", actions::key(&shown[1].id))
         );
 
         let same_second = note(&keys, 100, "another post that second");
@@ -760,6 +817,7 @@ mod tests {
             feed: &feed,
             place: crate::pages::home::Place::Home,
             first: false,
+            reading: None,
         };
         let end = |g: &Gathered| {
             list(g, &Mine::empty(), Some(&slot), |u| format!("/?until={u}")).into_string()

@@ -361,7 +361,7 @@ a.button { display: inline-block; padding: 6px 12px; border-radius: 8px; border:
    the text to select, so the hint says nothing about clicking. */
 .copy-line { color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
 .copy-line:hover .copy-text { color: var(--ink); }
-@media (scripting: none) { .copy-hint, .quiet .needs-js, .needs-js, .dialog .dialog-buttons .needs-js { display: none; } }
+@media (scripting: none) { .copy-hint, .needs-js, .dialog .dialog-buttons .needs-js { display: none; } }
 /* How to pay: the zap address, then the targets in three columns. */
 .pay { margin: 12px 16px 0; font-size: calc(var(--body) * 0.88); color: var(--muted); }
 .pay-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; min-width: 0; }
@@ -509,6 +509,7 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .notif-about:hover .snippet { text-decoration: underline; }
 /* The window picker and the chips. */
 .notif-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 4px 16px 8px; }
+#notif-chips { display: contents; }
 .notif-strip .chip, .notif-window > summary { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid var(--hairline);
     border-radius: 6px; color: var(--muted); text-decoration: none; font-size: calc(var(--body) * 0.81); background: none; }
 .notif-strip .chip:hover, .notif-window > summary:hover { color: var(--ink); }
@@ -523,6 +524,7 @@ html[data-h-busy] #progress { opacity: 1; transition: opacity 0.2s ease 0.15s; }
 .notif-window:not([open]) > .menu { display: none; }
 /* "200 hidden, see why", at the foot. */
 .receipts { margin-top: 8px; border-top: 1px solid var(--hairline); padding: 10px 16px; font-size: calc(var(--body) * 0.81); color: var(--muted); }
+.receipts:not(:has(li)) { display: none; }
 .receipts > summary { cursor: pointer; list-style: none; }
 .receipts > summary::-webkit-details-marker { display: none; }
 .receipts > summary:hover { color: var(--ink); }

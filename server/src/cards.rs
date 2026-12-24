@@ -23,7 +23,7 @@ use satori_core::nip::{
 };
 
 use crate::markdown;
-use crate::media::{self, Asset};
+use crate::media::{self, Asset, Files};
 use crate::pages::post::{Place, note_id};
 use crate::render;
 
@@ -110,8 +110,9 @@ fn words_and_media(
     extra: &[Asset],
 ) -> Markup {
     let mut assets = extra.to_vec();
+    let mut had = Files::of(extra.iter().map(Asset::url));
     for a in media::assets(ev) {
-        if !assets.iter().any(|x| media::same_file(x.url(), a.url())) {
+        if had.add(a.url(), ()) {
             assets.push(a);
         }
     }
@@ -285,7 +286,7 @@ fn voice(ev: &Event, profiles: &HashMap<PublicKey, Profile>, place: Place) -> Ma
     {
         files.push(Asset::Audio { url });
     }
-    let text = if files.iter().any(|f| media::same_file(f.url(), url)) {
+    let text = if Files::of(files.iter().map(Asset::url)).get(url).is_some() {
         ""
     } else {
         ev.content.as_str()

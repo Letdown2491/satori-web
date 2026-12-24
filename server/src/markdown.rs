@@ -134,7 +134,7 @@ fn link_open(dest: &str) -> String {
 }
 
 fn picture(src: &str, alt: &str, author: &PublicKey) -> String {
-    if !satori_core::media::is_safe_media_url(src) {
+    if !crate::media::loadable(src) {
         return escape(alt);
     }
     format!(
@@ -186,6 +186,9 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("alt=\"a cat\""), "{out}");
+        let hash = "ab".repeat(32);
+        let blossom = md(&format!("![tea](blossom:{hash}.jpg) ![no](blossom:12)"));
+        assert_eq!(blossom.matches("<img").count(), 1, "{blossom}");
         assert!(
             !out.contains("127.0.0.1"),
             "an internal address isn't fetched: {out}"

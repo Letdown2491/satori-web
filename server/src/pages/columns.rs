@@ -143,7 +143,7 @@ async fn column(app: &App, i: usize, col: &Column, look: Look) -> Markup {
     match col {
         Column::Feed(feed) => {
             let place = Place::Column(i);
-            let posts = home::posts(app, feed, place).await;
+            let posts = home::posts(app, feed, place, false).await;
             html! {
                 section class=(class) id={ "col-" (i) } aria-label=(col.label()) {
                     div class="column-head" { (home::source_menu(feed, place)) (close) }
@@ -155,10 +155,10 @@ async fn column(app: &App, i: usize, col: &Column, look: Look) -> Markup {
         Column::Notifications => {
             let notifications = crate::pages::notifications::column(app).await;
             html! {
-            section class=(class) id={ "col-" (i) } aria-label="Notifications" {
-                div class="column-head" { h2 { "Notifications" } (close) }
-                (notifications)
-            }
+                section class=(class) id={ "col-" (i) } aria-label="Notifications" {
+                    div class="column-head" { h2 { "Notifications" } (close) }
+                    (notifications)
+                }
             }
         }
         Column::Search => html! {

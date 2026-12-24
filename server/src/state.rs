@@ -1,7 +1,7 @@
 //! What every request shares.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -35,6 +35,8 @@ pub struct App {
     /// Your last visit to Notifications before this one (Unix seconds):
     /// what came after it is New.
     pub notif_seen_before: AtomicU64,
+    /// Feed pages whose relays are still answering.
+    pub readings: Mutex<crate::pages::gaps::Readings>,
     /// The rest of a notifications answer, for the page that shows its start.
     pub notif_pending: Mutex<crate::pages::notifications::Pending>,
     /// The posts the notifications shown last are about.
@@ -70,6 +72,16 @@ pub enum Flash {
 }
 
 impl App {
+    /// Another account may be next: drop what was read for this one.
+    pub fn forget_reads(&self) {
+        self.bootstrapped.store(false, Ordering::SeqCst);
+        self.notif_unread.store(false, Ordering::SeqCst);
+        self.notif_seen_before.store(0, Ordering::SeqCst);
+        *self.readings.lock().unwrap() = Default::default();
+        *self.notif_pending.lock().unwrap() = None;
+        self.notif_parents.lock().unwrap().clear();
+    }
+
     /// Show `flash` on the next page.
     pub fn flash(&self, flash: Flash) {
         *self.flash.lock().unwrap() = Some(flash);

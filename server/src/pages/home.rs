@@ -24,7 +24,7 @@ use serde::Deserialize;
 use crate::form::Form;
 use crate::pages::actions::{Mine, oob};
 use crate::pages::compose::{At, Status};
-use crate::pages::gaps::{FILL_READ, Slot};
+use crate::pages::gaps::{self, FILL_READ, Kept, Slot};
 use crate::pages::post;
 use crate::pages::relays::{relay_url, urlencode};
 use crate::pages::settings::{prefs, update_prefs};
@@ -279,6 +279,9 @@ pub struct HomeQuery {
     pub(crate) tag: Option<String>,
     pub(crate) relay: Option<String>,
     pub(crate) r#type: Option<String>,
+    /// Show the first page once the relays have answered.
+    #[serde(default)]
+    pub(crate) wait: bool,
 }
 
 /// Where a feed is drawn: Home, or one of the columns (#33). A column's
@@ -343,7 +346,8 @@ pub async fn page(
     headers: HeaderMap,
     Query(q): Query<HomeQuery>,
 ) -> Response {
-    let plain = q.until.is_none() && q.tag.is_none() && q.relay.is_none() && q.r#type.is_none();
+    let plain =
+        q.until.is_none() && q.tag.is_none() && q.relay.is_none() && q.r#type.is_none() && !q.wait;
     if plain && prefs().columns_on {
         return crate::pages::columns::view(&app).await;
     }
@@ -360,16 +364,20 @@ pub async fn page(
             )
             .await
         }
-        None => render(&app, &feed).await,
+        None => first(&app, &feed, q.wait).await,
     }
 }
 
 /// The first page: what the store has, topped up from relays.
 pub async fn render(app: &App, feed: &Feed) -> Response {
+    first(app, feed, false).await
+}
+
+async fn first(app: &App, feed: &Feed, wait: bool) -> Response {
     remember(&feed.source);
     let body = html! {
         (types(feed, Place::Home))
-        (posts(app, feed, Place::Home).await)
+        (posts(app, feed, Place::Home, wait).await)
     };
     shell::page_with_heading(
         app,
@@ -382,8 +390,36 @@ pub async fn render(app: &App, feed: &Feed) -> Response {
 
 /// A feed's newest posts, with the new posts pill above them: what Home
 /// and each column show under their tabs.
-pub(crate) async fn posts(app: &App, feed: &Feed, place: Place) -> Markup {
-    let mut g = post::gather(feed.first(app), feed.deadline()).await;
+///
+/// `wait` reads all the relays have to say first, for a page that can't
+/// come back for it.
+pub(crate) async fn posts(app: &App, feed: &Feed, place: Place, wait: bool) -> Markup {
+    let mut kept = Kept::first(feed.first(app));
+    if wait && feed.source == Source::Follows {
+        kept.reading.on(FILL_READ).await;
+        let last = kept.reading.page().notes.last().map(|e| e.created_at);
+        let last = last.map(|at| at.as_secs());
+        kept.on(app, feed, last, Duration::ZERO).await;
+        kept.reading.on(FILL_READ).await;
+    } else {
+        kept.reading.first(feed.deadline()).await;
+    }
+    draw(app, feed, place, kept).await
+}
+
+/// What a feed's read has so far. When the relays may still add to it, the
+/// page comes back for that (`pages::gaps`).
+pub(crate) async fn draw(app: &App, feed: &Feed, place: Place, kept: Kept) -> Markup {
+    let mut g = kept.reading.page();
+    let last = g.notes.last().map(|e| e.created_at.as_secs());
+    let open = feed.source == Source::Follows && kept.open(last);
+    if open {
+        // Not the whole of it yet, or not about all of this page.
+        g.gaps = None;
+    } else if feed.source == Source::Follows && !kept.reading.done() && g.notes.is_empty() {
+        g.failed = Some("The relays didn't answer in time.".into());
+    }
+    let reading = open.then(|| app.readings.lock().unwrap().keep(feed, kept));
     post::fill_profiles(&app.core, &mut g).await;
     let mine = Mine::now(app);
     let newest = g.notes.iter().map(|e| e.created_at.as_secs()).max();
@@ -391,8 +427,9 @@ pub(crate) async fn posts(app: &App, feed: &Feed, place: Place) -> Markup {
         feed,
         place,
         first: true,
+        reading,
     };
-    let gaps = g.gaps.as_ref().is_some_and(|gaps| !gaps.is_empty());
+    let missing = g.gaps.as_ref().is_some_and(|gaps| !gaps.is_empty());
     let empty = match (&feed.source, feed.ty) {
         (Source::Follows, None) => "No posts yet. Follow people to see their posts here.",
         (Source::Follows, Some(_)) => "None of the people you follow have posted this yet.",
@@ -407,7 +444,9 @@ pub(crate) async fn posts(app: &App, feed: &Feed, place: Place) -> Markup {
             }
         }
         (new_posts(app, feed, newest, 0, place))
-        @if g.notes.is_empty() && g.failed.is_none() && !gaps {
+        @if let (true, Some(id)) = (g.notes.is_empty(), reading) {
+            (gaps::later(&slot, id, &[], false))
+        } @else if g.notes.is_empty() && g.failed.is_none() && !missing {
             p class="state" { (empty) }
         } @else {
             div class="feed" { (post::list(&g, &mine, Some(&slot), |until| place.older_url(feed, until))) }
@@ -546,6 +585,7 @@ async fn older(
         feed,
         place,
         first: false,
+        reading: None,
     };
     let list = html! {
         @if let Some(e) = &g.failed {

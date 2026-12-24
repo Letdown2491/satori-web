@@ -112,7 +112,14 @@ fn is_heart(content: &str) -> bool {
 }
 
 pub(crate) fn key(id: &EventId) -> String {
-    id.to_hex()[..16].to_string()
+    id.to_hex()[..KEY].to_string()
+}
+
+const KEY: usize = 16;
+
+/// Whether text from an address is a post's key.
+pub(crate) fn is_key(text: &str) -> bool {
+    text.len() == KEY && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// The row of buttons under a post.
@@ -356,14 +363,11 @@ fn settle(app: &App, helm: bool, ev: &Event, toast: Option<Status>) -> Response 
     })
 }
 
-/// A toast sent beside the bar, replacing the page's toast.
-pub fn oob(toast: Markup) -> Markup {
-    // status_at's toast carries id="toast"; helm.js swaps it by that id.
-    let html =
-        toast
-            .into_string()
-            .replacen("<div id=\"toast\"", "<div h-oob=\"outer\" id=\"toast\"", 1);
-    maud::PreEscaped(html)
+/// A piece sent beside the answer, which replaces the one on the page with
+/// its id (a toast, the new posts pill). It starts with its own `<div`.
+pub fn oob(piece: Markup) -> Markup {
+    let html = piece.into_string();
+    maud::PreEscaped(html.replacen("<div ", "<div h-oob=\"outer\" ", 1))
 }
 
 pub(crate) fn outcome_toast(outcome: Outcome) -> Option<Status> {

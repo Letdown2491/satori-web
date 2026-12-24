@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-Your uploads no longer say where you took them, and your timeline goes back for posts it missed.
+Photos you upload no longer say where you took them, and your timeline goes back for posts it missed.
 
 ### Added
 
@@ -16,7 +16,7 @@ Your uploads no longer say where you took them, and your timeline goes back for 
 ### Changed
 
 - **Uploads lose their private details first** (#42). Phones record where and when a photo or video was taken, and on what device. Satori now removes that before uploading JPEG, PNG, WebP and GIF pictures and MP4 and MOV videos, without lowering the quality. Any subtitles in a video are removed too, because some drones write their position there, and HDR photos are sent in standard range. Files Satori can't clean aren't uploaded, and it says so. WebM and MKV videos aren't cleaned yet, so they still go up as they are.
-- **Notifications open at once** (#46), on the newest ones Satori has. They used to wait up to 8 seconds for your relays. What the relays add joins the list without moving what you're reading.
+- **Notifications open at once** (#46), on the newest ones Satori has. They used to wait up to 8 seconds for your relays. What the relays add joins the list without moving what you're reading or closing an open menu.
 - **Built on Satori 0.21.0's core.**
 
 ### Fixed
@@ -24,6 +24,9 @@ Your uploads no longer say where you took them, and your timeline goes back for 
 - **Settings says where uploads go** (#44): to the first media server in your list. It used to say they went to all of them.
 - **Older posts get the time they need.** A slow relay could end the scroll with "The relays didn't answer in time." while Satori was still reading.
 - **A picture that can't be found says so,** instead of leaving an empty box.
+- **Slow relays no longer mean an empty feed.** A first visit to Articles or Polls could say nobody had posted, while Satori was still asking. It now keeps loading.
+- **Notifications light the dot at once after you sign in again.** Until the server restarted, they could take up to 15 minutes to.
+- **Words of a deleted post** no longer linger in Notifications.
 - **New stays New.** Filtering notifications by kind or time counted as another visit, so everything moved to Earlier.
 - **Large photos taken upright** on a phone no longer lie on their side.
 - **Links to other files on media servers,** such as PDFs, stay links instead of becoming an empty picture.

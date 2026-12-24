@@ -314,6 +314,7 @@ pub async fn signed_in(app: &App, pk: PublicKey, browser: bool) -> Response {
     if !browser {
         app.signer.unlink().await;
     }
+    app.forget_reads();
     let cookie = app.sessions.start();
     let mut res = shell::whole_page(home::render(app, &home::Feed::follows()).await, "/");
     res.headers_mut().insert(header::SET_COOKIE, cookie);
@@ -322,6 +323,7 @@ pub async fn signed_in(app: &App, pk: PublicKey, browser: bool) -> Response {
 
 pub async fn logout(State(app): State<Shared>) -> Response {
     app.core.logout();
+    app.forget_reads();
     app.signer.unlink().await;
     let cookie = app.sessions.end_all();
     let mut res = Redirect::to("/login").into_response();

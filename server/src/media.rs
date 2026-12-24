@@ -6,7 +6,7 @@
 //! their other servers, NIP-B7), videos through `/video`, which hands the
 //! browser's range requests to the core's guarded range proxy.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 
 use axum::body::Body;
@@ -123,40 +123,95 @@ pub fn playable(url: &str) -> Option<String> {
 
 /// Whether `/img` can load it: a web address the core's guard allows, or
 /// a well-formed `blossom:` link.
-fn loadable(url: &str) -> bool {
+pub fn loadable(url: &str) -> bool {
     satori_core::media::is_safe_media_url(url) || bud10::parse(url).is_some()
 }
 
-/// Whether two addresses are one file: the same, or a `blossom:` link and
-/// another address of its hash.
-pub fn same_file(a: &str, b: &str) -> bool {
-    a == b
-        || ((bud10::is_link(a) || bud10::is_link(b))
-            && satori_core::media::blossom_target(a)
-                .zip(satori_core::media::blossom_target(b))
-                .is_some_and(|((a, _), (b, _))| a == b))
+/// Files by address, to tell whether another address is one of them: the
+/// same address, or its hash when either is a `blossom:` link. Each address
+/// is read once, however many there are to compare: a post can hold
+/// thousands.
+pub struct Files<T> {
+    urls: HashMap<String, T>,
+    hashes: HashMap<String, T>,
+    link_hashes: HashMap<String, T>,
 }
+
+impl<T: Copy> Files<T> {
+    pub fn new() -> Self {
+        Self {
+            urls: HashMap::new(),
+            hashes: HashMap::new(),
+            link_hashes: HashMap::new(),
+        }
+    }
+
+    pub fn get(&self, url: &str) -> Option<T> {
+        self.urls.get(url).copied().or_else(|| {
+            let hashes = if bud10::is_link(url) {
+                &self.hashes
+            } else if self.link_hashes.is_empty() {
+                return None;
+            } else {
+                &self.link_hashes
+            };
+            let (hash, _) = satori_core::media::blossom_target(url)?;
+            hashes.get(&hash).copied()
+        })
+    }
+
+    /// Add `url`, unless it is there already. The first of a file wins.
+    pub fn add(&mut self, url: &str, value: T) -> bool {
+        if self.get(url).is_some() {
+            return false;
+        }
+        self.urls.insert(url.to_owned(), value);
+        if let Some((hash, _)) = satori_core::media::blossom_target(url) {
+            if bud10::is_link(url) {
+                self.link_hashes.entry(hash.clone()).or_insert(value);
+            }
+            self.hashes.entry(hash).or_insert(value);
+        }
+        true
+    }
+}
+
+impl Files<()> {
+    pub fn of<'a>(urls: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut files = Files::new();
+        for url in urls {
+            files.add(url, ());
+        }
+        files
+    }
+}
+
+/// Media one post may bring. Only [`MAX_SHOWN`] show; the rest are counted.
+const MAX_FILES: usize = 100;
 
 /// A post's media, in reading order, each once.
 pub fn assets(ev: &Event) -> Vec<Asset> {
     let mut out: Vec<Asset> = Vec::new();
     let metas = satori_core::nip::imeta::parse(ev);
-    let push = |a: Asset, out: &mut Vec<Asset>| {
-        if !out.iter().any(|o| same_file(o.url(), a.url())) && loadable(a.url()) {
-            out.push(a);
-        }
-    };
+    let mut described: Files<usize> = Files::new();
+    for (ix, m) in metas.iter().enumerate() {
+        described.add(&m.url, ix);
+    }
+    let mut had = Files::new();
     for word in ev.content.split_whitespace() {
+        if out.len() == MAX_FILES {
+            break;
+        }
         let url = word.trim_end_matches(['.', ',', '!', '?', ')', ';', ':', '"', '\'']);
         if !(url.starts_with("https://") || url.starts_with("http://") || bud10::is_link(url)) {
             continue;
         }
-        let meta = metas.iter().find(|m| same_file(&m.url, url));
+        let meta = described.get(url).map(|ix| &metas[ix]);
         let mime = meta.and_then(|m| m.mime.as_deref()).unwrap_or("");
         // A bare hash says nothing about the file; most are pictures.
         let blob = satori_core::media::blossom_target(url).is_some_and(|(_, ext)| ext.is_empty());
         if let Some(id) = youtube_id(url) {
-            if !out.iter().any(|o| o.url() == url) {
+            if had.add(url, ()) {
                 out.push(Asset::YouTube {
                     url: url.to_owned(),
                     id,
@@ -183,7 +238,9 @@ pub fn assets(ev: &Event) -> Vec<Asset> {
         } else {
             continue;
         };
-        push(asset, &mut out);
+        if loadable(asset.url()) && had.add(asset.url(), ()) {
+            out.push(asset);
+        }
     }
     out
 }
@@ -194,8 +251,12 @@ pub fn assets(ev: &Event) -> Vec<Asset> {
 /// as sound (a voice note's .webm is audio).
 pub fn tagged_assets(ev: &Event, audio: bool) -> Vec<Asset> {
     let mut out: Vec<Asset> = Vec::new();
+    let mut had = Files::new();
     for m in satori_core::nip::imeta::parse(ev) {
-        if out.iter().any(|o| same_file(o.url(), &m.url)) || !loadable(&m.url) {
+        if out.len() == MAX_FILES {
+            break;
+        }
+        if !loadable(&m.url) || had.get(&m.url).is_some() {
             continue;
         }
         let mime = m.mime.as_deref().unwrap_or("");
@@ -221,6 +282,7 @@ pub fn tagged_assets(ev: &Event, audio: bool) -> Vec<Asset> {
                 alt: m.alt.clone(),
             }
         };
+        had.add(asset.url(), ());
         out.push(asset);
     }
     out
@@ -668,10 +730,32 @@ mod tests {
         );
         assert_eq!(assets(&ev).len(), 1);
         // Two web addresses are two pictures, as before.
-        assert!(!same_file(
-            &format!("https://a.example/{HASH}.jpg"),
-            &format!("https://b.example/{HASH}.jpg")
-        ));
+        let ev = note(
+            &format!("https://a.example/{HASH}.jpg https://b.example/{HASH}.jpg"),
+            vec![],
+        );
+        assert_eq!(assets(&ev).len(), 2);
+    }
+
+    /// Comparing every link with every other took seconds of a thread for
+    /// one post. Unoptimized, this takes well under one.
+    #[test]
+    fn a_post_full_of_links_is_quick() {
+        let links: Vec<String> = (0..4_000)
+            .map(|i| format!("blossom:{i:064x}.jpg?xs=a.example&xs=b.example&xs=c.example"))
+            .collect();
+        let tags = links
+            .iter()
+            .map(|l| Tag::parse(["imeta".to_string(), format!("url {l}")]).unwrap());
+        let ev = note(&links.join(" "), tags.collect());
+        let start = std::time::Instant::now();
+        let shown = assets(&ev);
+        let tagged = tagged_assets(&ev, false);
+        let words =
+            crate::render::content_without(&ev.content, &HashMap::new(), &hidden_links(&shown));
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+        assert_eq!((shown.len(), tagged.len()), (MAX_FILES, MAX_FILES));
+        assert!(!words.into_string().contains(&links[0]));
     }
 
     #[test]

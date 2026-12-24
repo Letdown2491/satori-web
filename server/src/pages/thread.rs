@@ -67,7 +67,7 @@ pub async fn page(
             .max(Duration::from_millis(800));
         let up = post::gather(app.core.ancestors(opened.clone()), left).await;
         g.ancestors = up.ancestors;
-        g.gap = up.gap;
+        g.ancestors_cut = up.ancestors_cut;
         g.profiles = up.profiles;
         g.notes.push(opened.clone());
     }
@@ -86,7 +86,7 @@ pub async fn page(
     let body = html! {
         h1 class="visually-hidden" { "Thread" }
         div class="thread" {
-            @if g.gap {
+            @if g.ancestors_cut {
                 p class="state quiet" { "Earlier posts couldn't be found. They may have been deleted." }
             }
             @if earlier.len() > 2 {
