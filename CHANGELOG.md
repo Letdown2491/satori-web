@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.2] - 2026-12-24
+
+A private key pasted by mistake is no longer sent anywhere. If you've ever pasted your real key into search, treat it as exposed.
+
 ### Security
 
 - **A private key pasted by mistake goes nowhere.** If you paste your private key (nsec) into search, a post, a reply, a comment, a message or any other form, Satori now stops and warns you. Search was the worst case: it searches as you type, so the key went to the search relays after a short pause.
