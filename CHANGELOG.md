@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-24
+
+Videos you upload lose private details in a few places 0.12.0 missed.
+
 ### Security
 
 - **Uploaded videos lose private details in a few more places** (#42): file paths and unknown data deep inside MP4 and MOV files, and leftover data in the kind screen recorders make. WebM and MKV videos still go up as they are, and files you've already uploaded don't change.
