@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-23
+
 Photos you upload no longer say where you took them, your timeline goes back for posts it missed, and pictures and videos open in a lightbox.
 
 ### Added
