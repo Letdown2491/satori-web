@@ -163,7 +163,7 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
     out.push(sign(
         &alice,
         Kind::LongFormTextNote,
-        "Steeping is mostly **patience**.\n\n## Water\n\nJust off the boil for black tea, cooler for green. See https://example.com/tea.\n\n- Green: 80 C, 2 minutes\n- Black: 95 C, 4 minutes\n\n> Tea is a habit, not a hobby.\n\n<script>alert('not run')</script>\n\n```\nsteep(minutes = 4)\n```",
+        "Steeping is mostly **patience**.\n\n## Water\n\nJust off the boil for black tea, cooler for green. See https://example.com/tea.\n\n![A white teapot](https://example.com/wide.png)\n\n- Green: 80 C, 2 minutes\n- Black: 95 C, 4 minutes\n\n> Tea is a habit, not a hobby.\n\n<script>alert('not run')</script>\n\n```\nsteep(minutes = 4)\n```",
         vec![
             t(&["d", "steeping"]),
             t(&["title", "A short guide to steeping"]),

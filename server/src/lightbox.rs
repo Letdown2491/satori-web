@@ -24,6 +24,8 @@ use crate::state::Shared;
 const MOST: usize = 20;
 /// The part of a description that travels with them.
 const ALT_CHARS: usize = 300;
+/// How long they make it: proxies in front of a server often stop at 8 KB.
+const LONGEST: usize = 7000;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Item {
@@ -82,10 +84,21 @@ impl Set {
     pub fn new(mut items: Vec<Item>, author: &PublicKey) -> Self {
         items.retain(|i| media::loadable(&i.url));
         items.truncate(MOST);
-        Set {
+        let mut set = Set {
             author: *author,
             items,
+        };
+        // The last descriptions go first, then the last files.
+        for i in (0..set.items.len()).rev() {
+            if set.address(0, "").len() <= LONGEST {
+                break;
+            }
+            set.items[i].alt.clear();
         }
+        while set.address(0, "").len() > LONGEST {
+            set.items.pop();
+        }
+        set
     }
 
     pub fn of(assets: &[Asset], author: &PublicKey) -> Self {
@@ -177,6 +190,10 @@ pub fn link(set: &Set, item: &Item, class: &str, label: Option<&str>, inner: Mar
     }
 }
 
+/// Ends the address a video's own button asks for: the post's player stops.
+/// Turning to the others leaves the post alone.
+const STOP: &str = "&stop=1";
+
 /// A video in a post, with a button that opens it larger.
 pub fn video(set: &Set, asset: &Asset) -> Markup {
     match Item::of(asset) {
@@ -197,7 +214,7 @@ fn tile(set: &Set, item: &Item, id: &str) -> Markup {
                 poster=[item.poster.as_deref().map(|p| media::picture_url(p, &set.author))] src=(item.src(&set.author)) {
                 a href=(item.url) target="_blank" rel="noopener noreferrer nofollow" { "Open the video" }
             }
-            @if let Some(open) = set.at(&item.url, &button) {
+            @if let Some(open) = set.at(&item.url, &button).map(|open| open + STOP) {
                 button type="button" class="video-open needs-js" id=(button) title="Open larger" aria-label="Open the video larger"
                     h-get=(open) h-target="#lightbox" h-swap="inner" h-push-url="false" h-focus="#lightbox-close" { (corners()) }
             }
@@ -217,7 +234,14 @@ pub async fn open(headers: HeaderMap, Query(q): Query<Vec<(String, String)>>) ->
     if !shell::is_helm_request(&headers) {
         return Redirect::to(&set.items[at].src(&set.author)).into_response();
     }
-    shell::fragment(draw(&set, at, &opener))
+    let stop = q.last().is_some_and(|(k, _)| k == "stop");
+    shell::fragment(html! {
+        (draw(&set, at, &opener))
+        // The post's own player starts over, so it isn't heard behind this.
+        @if let Some(id) = opener.strip_suffix("-open").filter(|_| stop) {
+            (oob(tile(&set, &set.items[at], id)))
+        }
+    })
 }
 
 fn draw(set: &Set, at: usize, opener: &str) -> Markup {
@@ -260,10 +284,6 @@ fn draw(set: &Set, at: usize, opener: &str) -> Markup {
             }
             (turn(at.checked_sub(1), "prev", "ArrowLeft", "Previous", "‹"))
             (turn(Some(at + 1), "next", "ArrowRight", "Next", "›"))
-        }
-        // The post's own player starts over, so it isn't heard behind this.
-        @if let Some(id) = opener.strip_suffix("-open") {
-            (oob(tile(set, item, id)))
         }
     }
 }
@@ -422,16 +442,53 @@ mod tests {
             last.contains("ArrowLeft") && !last.contains("ArrowRight"),
             "{last}"
         );
-        // A video plays here, and the one it was opened from stops.
         let video = html(1, "media-2-open");
         assert!(
             video.contains("Video 2 of 3") && video.contains("autoplay"),
             "{video}"
         );
-        assert!(
-            video.contains("h-oob=\"outer\" class=\"media-item video-item r9x16\" id=\"media-2\""),
-            "{video}"
-        );
+    }
+
+    async fn asked(address: &str) -> String {
+        let query = address.split_once('?').unwrap().1;
+        let pairs = serde_urlencoded::from_str(query).unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("H-Request", HeaderValue::from_static("true"));
+        let body = open(headers, Query(pairs)).await.into_body();
+        let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        String::from_utf8(bytes.to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn only_opening_a_video_stops_the_posts() {
+        let set = set();
+        let tile = tile(&set, &set.items[1], "media-2").into_string();
+        let button = tile.split("h-get=\"").nth(1).unwrap();
+        let address = button.split('"').next().unwrap().replace("&amp;", "&");
+        let opened = asked(&address).await;
+        assert!(opened.contains("h-oob=\"outer\""), "{opened}");
+        assert!(opened.contains("id=\"media-2\""), "{opened}");
+        // Turning to a picture must not put that picture in the post.
+        for at in [0, 2] {
+            let turned = asked(&set.address(at, "media-2-open")).await;
+            assert!(
+                turned.contains("lb-media") && !turned.contains("h-oob"),
+                "{turned}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_address_stays_short_enough_for_proxies() {
+        let author = Keys::generate().public_key();
+        let item = |i| Item::picture(&format!("https://a.example/{i}.jpg"), &"茶".repeat(400));
+        let set = Set::new((0..30).map(item).collect(), &author);
+        assert_eq!(set.items.len(), MOST, "descriptions go before pictures");
+        assert!(!set.items[0].alt.is_empty() && set.items[MOST - 1].alt.is_empty());
+        assert!(set.address(MOST - 1, "media-1").len() < 8000);
+        let long = |i| Item::picture(&format!("https://a.example/{i}{}", "x".repeat(2000)), "");
+        let set = Set::new((0..9).map(long).collect(), &author);
+        assert_eq!(set.items.len(), 3);
     }
 
     #[test]

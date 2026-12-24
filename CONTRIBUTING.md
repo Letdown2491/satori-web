@@ -35,7 +35,7 @@ echo '["relay"]' > $XDG_DATA_HOME/satori/direct-relays.json
 ./target/debug/examples/fixtures store ws://relay:7777
 ```
 
-Run the server on the same network, and drive it from containers on it. `fixtures people` prints the test accounts' npubs. `fixtures notify ws://relay:7777 <note-hex>` has Alice and Bob reply to, react to, repost and mention one of the tester's posts, for the notifications page. `fixtures post ws://relay:7777 <seconds-ago> <words>` has Alice post at a time in the past: stop the server, post, pause the relay and start the server again to see where posts may be missing. `fixtures wallet ws://relay:7777` runs a pretend Nostr Wallet Connect wallet on the relay and prints its connection string, so the wallet can be tried with no money involved. When several containers share a folder, mount it with `:z`: `:Z` relabels it for the newest container only, and the others lose access.
+Run the server on the same network, and drive it from containers on it. `fixtures people` prints the test accounts' npubs. `fixtures notify ws://relay:7777 <note-hex>` has Alice and Bob reply to, react to, repost and mention one of the tester's posts, for the notifications page. `fixtures post ws://relay:7777 <seconds-ago> <words>` has Alice post at a time in the past: stop the server, post, pause the relay and start the server again to see where posts may be missing. `fixtures serve 7777 ws://relay:7777 450` starts the relay with that many extra posts, more than one load brings. `fixtures media ws://relay:7777` and `fixtures videos ws://relay:7777` post pictures and videos whose files don't exist, so a browser test answers for `/img` and `/video` itself. `fixtures wallet ws://relay:7777` runs a pretend Nostr Wallet Connect wallet on the relay and prints its connection string, so the wallet can be tried with no money involved. When several containers share a folder, mount it with `:z`: `:Z` relabels it for the newest container only, and the others lose access.
 
 The pages follow Satori's shared design (satori-desktop's `docs/design.md`) and must work with JavaScript off. helm.js and hext.js are the only scripts, and anything they can't express becomes a generic helm.js attribute, never app script.
 
@@ -45,6 +45,7 @@ The pages follow Satori's shared design (satori-desktop's `docs/design.md`) and 
 - **helm.js / hext.js are vendored, not edited here.** They are separate libraries
   shipped as static assets. New generic hypermedia capability belongs in them, not in a
   one-off here; app behavior belongs server-side.
+- **A link's `href` is the address helm.js asks for.** On an `<a>`, `h-get` only says to swap the answer in; its value is ignored. Give the link the piece's own address, and have its handler send a plain visit to a whole page.
 - **Escape by construction.** Pages are written with maud, which escapes every interpolation. `PreEscaped` is only for markup the server built itself (rendered markdown goes through a sanitizer first), never for user or relay content.
 - **Server is the source of truth.** Optimism is a presentation concern; the server's
   response reconciles it.
