@@ -361,6 +361,11 @@ impl Reading {
         self.notes.is_empty()
     }
 
+    /// The date of the last post it has.
+    pub fn oldest(&self) -> Option<u64> {
+        self.notes.values().map(|e| e.created_at.as_secs()).min()
+    }
+
     /// The core's verdict goes back to `shown`, the last post on a page. A
     /// feed that has none has nothing more to say.
     pub fn covers(&self, shown: Option<u64>) -> bool {

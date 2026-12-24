@@ -72,6 +72,7 @@ fn main() {
         held: Default::default(),
         held_reposts: Default::default(),
         notif_unread: Default::default(),
+        notif_check: Default::default(),
         notif_seen_before: Default::default(),
         readings: Default::default(),
         notif_pending: Default::default(),

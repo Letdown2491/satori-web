@@ -32,6 +32,8 @@ pub struct App {
     pub held_reposts: Mutex<HashMap<nostr::prelude::EventId, u64>>,
     /// Something on Notifications you haven't seen: the nav's dot.
     pub notif_unread: AtomicBool,
+    /// Checks Notifications for the dot now, not at its next turn.
+    pub notif_check: tokio::sync::Notify,
     /// Your last visit to Notifications before this one (Unix seconds):
     /// what came after it is New.
     pub notif_seen_before: AtomicU64,
@@ -72,14 +74,22 @@ pub enum Flash {
 }
 
 impl App {
-    /// Another account may be next: drop what was read for this one.
+    /// Signed out: drop what was read, and start the core's background work
+    /// again with the next feed.
     pub fn forget_reads(&self) {
         self.bootstrapped.store(false, Ordering::SeqCst);
         self.notif_unread.store(false, Ordering::SeqCst);
         self.notif_seen_before.store(0, Ordering::SeqCst);
-        *self.readings.lock().unwrap() = Default::default();
+        self.readings.lock().unwrap().clear();
         *self.notif_pending.lock().unwrap() = None;
         self.notif_parents.lock().unwrap().clear();
+    }
+
+    /// Signed in, perhaps on a second device: the core has a new session,
+    /// which needs its background work. The dot says what came meanwhile.
+    pub fn signed_in(&self) {
+        self.bootstrapped.store(false, Ordering::SeqCst);
+        self.notif_check.notify_one();
     }
 
     /// Show `flash` on the next page.

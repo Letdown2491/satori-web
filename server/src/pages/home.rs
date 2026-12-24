@@ -396,11 +396,8 @@ async fn first(app: &App, feed: &Feed, wait: bool) -> Response {
 pub(crate) async fn posts(app: &App, feed: &Feed, place: Place, wait: bool) -> Markup {
     let mut kept = Kept::first(feed.first(app));
     if wait && feed.source == Source::Follows {
-        kept.reading.on(FILL_READ).await;
-        let last = kept.reading.page().notes.last().map(|e| e.created_at);
-        let last = last.map(|at| at.as_secs());
-        kept.on(app, feed, last, Duration::ZERO).await;
-        kept.reading.on(FILL_READ).await;
+        kept.whole(|shown| app.core.refresh(feed.kinds(), shown))
+            .await;
     } else {
         kept.reading.first(feed.deadline()).await;
     }
@@ -416,8 +413,11 @@ pub(crate) async fn draw(app: &App, feed: &Feed, place: Place, kept: Kept) -> Ma
     if open {
         // Not the whole of it yet, or not about all of this page.
         g.gaps = None;
-    } else if feed.source == Source::Follows && !kept.reading.done() && g.notes.is_empty() {
-        g.failed = Some("The relays didn't answer in time.".into());
+    } else if feed.source == Source::Follows && !kept.reading.done() {
+        match last {
+            Some(last) => gaps::assume(&mut g, last),
+            None => g.failed = Some("The relays didn't answer in time.".into()),
+        }
     }
     let reading = open.then(|| app.readings.lock().unwrap().keep(feed, kept));
     post::fill_profiles(&app.core, &mut g).await;

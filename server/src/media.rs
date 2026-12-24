@@ -160,19 +160,19 @@ impl<T: Copy> Files<T> {
         })
     }
 
-    /// Add `url`, unless it is there already. The first of a file wins.
+    /// Add `url`, and say whether it is a new file. The first of a file
+    /// wins, but every way to name it is kept.
     pub fn add(&mut self, url: &str, value: T) -> bool {
-        if self.get(url).is_some() {
-            return false;
-        }
-        self.urls.insert(url.to_owned(), value);
+        let had = self.get(url);
+        let value = had.unwrap_or(value);
+        self.urls.entry(url.to_owned()).or_insert(value);
         if let Some((hash, _)) = satori_core::media::blossom_target(url) {
             if bud10::is_link(url) {
                 self.link_hashes.entry(hash.clone()).or_insert(value);
             }
             self.hashes.entry(hash).or_insert(value);
         }
-        true
+        had.is_none()
     }
 }
 
@@ -735,6 +735,15 @@ mod tests {
             vec![],
         );
         assert_eq!(assets(&ev).len(), 2);
+        // A link names the file wherever it is, also as its second name.
+        let (a, b) = (
+            format!("https://a.example/{HASH}.jpg"),
+            format!("https://b.example/{HASH}.jpg"),
+        );
+        let mut files = Files::new();
+        assert!(files.add(&a, 1) && files.get(&b).is_none());
+        assert!(!files.add(&format!("blossom:{HASH}.jpg"), 2));
+        assert_eq!(files.get(&b), Some(1));
     }
 
     /// Comparing every link with every other took seconds of a thread for

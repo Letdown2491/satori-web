@@ -14,7 +14,7 @@
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -24,6 +24,7 @@ use nostr::prelude::*;
 use satori_core::checked::Span;
 use satori_core::manager::FeedRx;
 use serde::Deserialize;
+use tokio::time::Instant;
 
 use crate::auth;
 use crate::pages::actions::{Mine, is_key, key, oob};
@@ -31,7 +32,7 @@ use crate::pages::home::{self, Feed, HomeQuery, Place, Source};
 use crate::pages::post::{self, Gathered, Reading};
 use crate::render;
 use crate::shell::{self, Nav};
-use crate::state::{App, Shared};
+use crate::state::Shared;
 
 /// How long to wait for the core to fill a period. It starts no new round
 /// after 12 seconds, and a round takes a few.
@@ -54,7 +55,14 @@ pub struct Kept {
     /// It reads back to the last post on the page. A first read covers the
     /// newest page, which starts higher once new posts have come.
     anchored: bool,
+    /// It took over from a first read that had gone quiet.
+    hurried: bool,
 }
+
+/// A first read this long without its verdict is waiting on something else,
+/// such as a signer: after the server starts, it reads your private lists
+/// first. A plain refresh doesn't.
+const QUIET: Duration = Duration::from_secs(6);
 
 impl Kept {
     /// The newest page of a feed.
@@ -63,24 +71,57 @@ impl Kept {
             reading: Reading::new(rx),
             started: Instant::now(),
             anchored: false,
+            hurried: false,
         }
     }
 
-    /// Read on for `wait`. `shown` is the last post on the page.
-    pub async fn on(&mut self, app: &App, feed: &Feed, shown: Option<u64>, wait: Duration) {
+    /// Read on for `wait`. `shown` is the last post on the page. `refresh`
+    /// starts a read down to that post, when this one won't say enough.
+    pub async fn on(
+        &mut self,
+        refresh: impl FnOnce(Option<u64>) -> FeedRx,
+        shown: Option<u64>,
+        wait: Duration,
+    ) {
         self.reading.on(wait).await;
-        if self.anchored || !self.reading.done() || self.reading.covers(shown) {
-            return;
+        let short = !self.anchored && !self.reading.covers(shown);
+        let quiet = !self.anchored && !self.hurried && !self.reading.done();
+        let quiet = quiet && self.started.elapsed() >= QUIET;
+        if short || quiet {
+            *self = Self {
+                anchored: shown.is_some(),
+                hurried: true,
+                ..Self::first(refresh(shown))
+            };
+            self.reading.on(wait).await;
         }
-        self.reading = Reading::new(app.core.refresh(feed.kinds(), shown));
-        self.anchored = true;
-        self.reading.on(wait).await;
+    }
+
+    /// Read until there's no more to come, for a page that can't come back.
+    pub async fn whole(&mut self, refresh: impl Fn(Option<u64>) -> FeedRx) {
+        let start = Instant::now();
+        while start.elapsed() < FILL_READ {
+            let shown = self.reading.oldest();
+            self.on(&refresh, shown, STEP).await;
+            if !self.open(self.reading.oldest()) {
+                break;
+            }
+        }
+        // It has had its time.
+        self.started = self.started.min(start);
     }
 
     /// There's more to come for a page that ends at `shown`.
     pub fn open(&self, shown: Option<u64>) -> bool {
         let done = self.reading.done() && (self.anchored || self.reading.covers(shown));
         !done && self.started.elapsed() < FILL_READ
+    }
+}
+
+/// Without a verdict, posts may be missing anywhere since the last one shown.
+pub fn assume(g: &mut Gathered, bottom: u64) {
+    if g.gaps.is_none() && !g.complete {
+        g.gaps = Some(vec![(bottom + 1, Timestamp::now().as_secs())]);
     }
 }
 
@@ -96,13 +137,19 @@ pub struct Readings {
 const READINGS: usize = 16;
 
 impl Readings {
+    pub fn clear(&mut self) {
+        self.kept.clear();
+    }
+
     pub fn keep(&mut self, feed: &Feed, kept: Kept) -> u64 {
         self.kept
             .retain(|(_, _, kept)| kept.started.elapsed() < FILL_READ * 2);
         if self.kept.len() == READINGS {
             self.kept.remove(0);
         }
-        self.last += 1;
+        // From the clock, so a page from before a restart never names one
+        // of these.
+        self.last = Timestamp::now().as_secs().max(self.last + 1);
         self.kept.push((self.last, feed.query(), kept));
         self.last
     }
@@ -468,11 +515,12 @@ pub async fn check(
     let shown = Shown::read(&q.seen);
     let bottom = shown.last().map(|s| s.at);
     let kept = app.readings.lock().unwrap().take(q.reading, &feed);
+    let refresh = |shown| app.core.refresh(feed.kinds(), shown);
     let mut kept = kept.unwrap_or_else(|| Kept {
-        anchored: true,
-        ..Kept::first(app.core.refresh(feed.kinds(), bottom))
+        anchored: bottom.is_some(),
+        ..Kept::first(refresh(bottom))
     });
-    kept.on(&app, &feed, bottom, STEP).await;
+    kept.on(refresh, bottom, STEP).await;
     let here = |body| for_asker(shell::fragment(body), "this");
     if shown.is_empty() && (!kept.reading.is_empty() || !kept.open(None)) {
         return here(home::draw(&app, &feed, place, kept).await);
@@ -505,6 +553,7 @@ pub async fn check(
 /// Keep the posts that belong between the ones shown, and say where some
 /// may still be missing.
 fn late(g: &mut Gathered, shown: &[Shown], top: u64, bottom: u64) -> Vec<Span> {
+    assume(g, bottom);
     let mut gaps = g.gaps.take().unwrap_or_default();
     if g.restarted && g.looked_from > bottom + 1 {
         // So much is new that the read stopped above the posts shown.
@@ -890,6 +939,93 @@ mod tests {
         (g.restarted, g.looked_from) = (true, 300);
         assert_eq!(late(&mut g, &shown, 90, 40), [(41, 299)]);
         assert!(g.notes.is_empty());
+    }
+
+    fn page_of(notes: &[Event]) -> satori_core::manager::FeedPage {
+        satori_core::manager::FeedPage {
+            notes: notes.to_vec(),
+            profiles: vec![],
+        }
+    }
+
+    /// The first read after a start reads your private lists before it asks
+    /// about gaps, and that can wait on a signer nobody is looking at.
+    #[tokio::test(start_paused = true)]
+    async fn a_read_that_goes_quiet_is_started_again() {
+        use satori_core::manager::FeedEvent;
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        tx.send(FeedEvent::Loaded(page_of(&[note(90)]))).ok();
+        let mut kept = Kept::first(rx);
+        kept.reading.first(Duration::from_secs(4)).await;
+        let asked = std::cell::RefCell::new(vec![]);
+        let answers = |shown| {
+            asked.borrow_mut().push(shown);
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tx.send(FeedEvent::Loaded(page_of(&[note(90)]))).ok();
+            let (looked, gaps) = ((90, 200), vec![(100, 150)]);
+            tx.send(FeedEvent::Gaps { looked, gaps }).ok();
+            rx
+        };
+        let mut steps = 0;
+        while kept.open(Some(90)) {
+            kept.on(answers, Some(90), STEP).await;
+            steps += 1;
+        }
+        assert_eq!(*asked.borrow(), [Some(90)]);
+        assert!(steps < 8, "{steps}");
+        assert_eq!(kept.reading.page().gaps, Some(vec![(100, 150)]));
+    }
+
+    /// New posts move the newest page up, so its verdict leaves out the
+    /// posts at the bottom of the page shown.
+    #[tokio::test(start_paused = true)]
+    async fn a_verdict_reaches_back_to_the_last_post_shown() {
+        use satori_core::manager::FeedEvent;
+        let said = |from: u64| {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tx.send(FeedEvent::Loaded(page_of(&[note(from)]))).ok();
+            let (looked, gaps) = ((from, 200), vec![]);
+            tx.send(FeedEvent::Gaps { looked, gaps }).ok();
+            rx
+        };
+        let mut kept = Kept::first(said(120));
+        kept.reading.on(STEP).await;
+        assert!(kept.open(Some(90)) && !kept.open(Some(120)));
+        kept.on(|shown| said(shown.unwrap()), Some(90), STEP).await;
+        assert!(!kept.open(Some(90)));
+        assert_eq!(kept.reading.page().looked_from, 90);
+        // One that still stops short isn't asked for ever.
+        let mut kept = Kept::first(said(120));
+        kept.on(|_| said(120), Some(90), STEP).await;
+        assert!(!kept.open(Some(90)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_verdict_is_said_not_hidden() {
+        let silent = |_: Option<u64>| {
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                tokio::time::sleep(FILL_READ * 5).await;
+                drop(tx);
+            });
+            rx
+        };
+        let mut kept = Kept::first(silent(None));
+        let start = Instant::now();
+        kept.whole(silent).await;
+        assert!(
+            start.elapsed() < FILL_READ + STEP * 3,
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(!kept.open(None));
+        let mut g = page(&[note(90)], None);
+        let gaps = late(&mut g, &[], 90, 40);
+        assert_eq!((gaps.len(), gaps[0].0), (1, 41));
+        // A feed that ended without one has none to give.
+        g.complete = true;
+        g.gaps = None;
+        assert!(late(&mut g, &[], 90, 40).is_empty());
     }
 
     #[test]

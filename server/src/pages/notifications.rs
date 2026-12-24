@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
 use nostr::prelude::*;
@@ -23,7 +23,7 @@ use satori_core::nip::{comment, nip10};
 use serde::Deserialize;
 use tokio::time::Instant;
 
-use crate::pages::actions::Mine;
+use crate::pages::actions::{Mine, oob};
 use crate::pages::gaps::for_asker;
 use crate::pages::post::note_id;
 use crate::render;
@@ -65,7 +65,10 @@ pub fn watch(app: Arc<App>) {
             if app.core.pubkey().is_some() {
                 check(&app).await;
             }
-            tokio::time::sleep(RECHECK).await;
+            tokio::select! {
+                _ = tokio::time::sleep(RECHECK) => {}
+                _ = app.notif_check.notified() => {}
+            }
         }
     });
 }
@@ -93,9 +96,9 @@ pub struct NotifQuery {
     /// Shown in a column: its links change only the column.
     #[serde(default)]
     col: bool,
-    /// The list is on the page: wait for what the relays add to it.
-    #[serde(default)]
-    rest: bool,
+    /// The list is on the page, by its number in [`Waiting`]: wait for what
+    /// the relays add to it.
+    rest: Option<u64>,
     /// The date of the last row on the page.
     floor: Option<u64>,
 }
@@ -128,8 +131,8 @@ pub async fn page(
     headers: HeaderMap,
 ) -> Response {
     if q.list && shell::is_fragment_request(&headers) {
-        return if q.rest {
-            rest(&app, &q).await
+        return if let Some(of) = q.rest {
+            rest(&app, &q, of).await
         } else {
             shell::fragment(saved(&app, &q).await)
         };
@@ -141,7 +144,7 @@ pub async fn page(
         // Asked for without JavaScript: the whole answer at once.
         let got = read(app.core.notifications(), RELAY_READ, true).await;
         let page = draw(&app, &q, got, Stage::Final, &mut Parents::default()).await;
-        html! { div id="notifs" { (page.strip) (page.rows) (page.receipts) } }
+        page.whole()
     } else {
         saved(&app, &q).await
     };
@@ -225,11 +228,19 @@ async fn read(mut rx: FeedRx, wait: Duration, all: bool) -> Got {
 /// come back for. One slot: one person uses the server, and a second page
 /// just asks again.
 pub struct Waiting {
+    /// When the page was drawn, which is also its name.
+    of: u64,
     since: Instant,
     rx: FeedRx,
     parents: Parents,
+    list: Option<(Vec<Event>, Vec<Profile>)>,
+    /// What the page shows.
+    shown: Vec<Shown>,
 }
 pub type Pending = Option<Waiting>;
+
+/// A piece on the page: its id, and its markup as a number.
+type Shown = (String, u64);
 
 /// A page comes back for the rest at once; one that didn't never will.
 const PENDING_KEPT: Duration = Duration::from_secs(20);
@@ -237,54 +248,76 @@ const PENDING_KEPT: Duration = Duration::from_secs(20);
 /// The list as the store has it, and the piece that asks for the rest.
 async fn saved(app: &App, q: &NotifQuery) -> Markup {
     let mut got = read(app.core.notifications(), RELAY_READ, false).await;
-    let rx = got.rx.take();
-    let stage = if got.done { Stage::Final } else { Stage::Saved };
+    let (rx, list) = (got.rx.take(), got.list.clone());
+    // Finer than a second: two tabs can open in one.
+    let of = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_micros() as u64);
+    let stage = match got.done {
+        true => Stage::Final,
+        false => Stage::Saved(of),
+    };
     let mut parents = Parents::default();
     let page = draw(app, q, got, stage, &mut parents).await;
     *app.notif_pending.lock().unwrap() = rx.map(|rx| Waiting {
+        of,
         since: Instant::now(),
         rx,
         parents,
+        list,
+        shown: page.items.iter().map(Item::shown).collect(),
     });
-    html! { div id="notifs" { (page.strip) div id="notifs-rows" { (page.rows) } (page.receipts) } }
+    page.whole()
 }
 
-/// The same list with what the relays added, merged into the page row by
-/// row (`morph`), so nothing the reader has in view is redrawn or moves,
-/// and an open menu stays open.
-async fn rest(app: &App, q: &NotifQuery) -> Response {
-    let pending = app.notif_pending.lock().unwrap().take();
-    let (rx, mut parents) = match pending {
-        Some(w) if w.since.elapsed() < PENDING_KEPT => (w.rx, w.parents),
-        _ => (app.core.notifications(), Parents::default()),
+/// What the relays added to list `of`. Only new and changed rows are sent,
+/// so nothing the reader has in view moves, and what they opened stays open.
+async fn rest(app: &App, q: &NotifQuery, of: u64) -> Response {
+    let pending = app.notif_pending.lock().unwrap().take_if(|w| w.of == of);
+    let pending = pending.filter(|w| w.since.elapsed() < PENDING_KEPT);
+    let Some(w) = pending else {
+        // Another page has been drawn since: this one gets the whole list.
+        let got = read(app.core.notifications(), RELAY_READ, true).await;
+        let page = draw(app, q, got, Stage::Final, &mut Parents::default()).await;
+        return for_asker(shell::fragment(page.whole()), "closest #notifs");
     };
-    let got = read(rx, RELAY_READ, true).await;
-    if got.list.is_none() {
-        // The saved ones are on the page already.
-        return shell::fragment(html! {
-            div id="notifs-rest" { (unfinished(q)) }
-        });
-    }
+    let mut parents = w.parents;
+    let mut got = read(w.rx, RELAY_READ, true).await;
+    // The core sends nothing more when the relays had nothing to add.
+    got.list = got.list.or(w.list);
     let page = draw(app, q, got, Stage::Final, &mut parents).await;
-    merged(&page)
+    let body = html! {
+        (added(&w.shown, &page.items))
+        (page.after)
+        (beside(&page.chips))
+        (beside(&page.receipts))
+    };
+    // Not into a list picked since: that one's own answer is on its way.
+    for_asker(shell::fragment(body), "this")
 }
 
-/// Not into a list picked since: that one's own answer is on its way.
-fn merged(page: &Drawn) -> Response {
-    let mut res = for_asker(
-        shell::fragment(html! {
-            (page.rows)
-            (beside(&page.chips))
-            (beside(&page.receipts))
-        }),
-        "closest #notifs-rows",
-    );
-    res.headers_mut()
-        .insert("H-Reswap", HeaderValue::from_static("morph"));
-    res
+/// The items a page lacks, each before the one it goes above, and those
+/// that read differently now. What goes below them all comes last, for the
+/// place of the piece that asked.
+fn added(shown: &[Shown], items: &[Item]) -> Markup {
+    let shown: HashMap<&str, u64> = shown.iter().map(|(id, h)| (id.as_str(), *h)).collect();
+    let mut waiting: Vec<&Item> = Vec::new();
+    html! {
+        @for item in items {
+            @if let Some(was) = shown.get(item.id.as_str()) {
+                @if !waiting.is_empty() {
+                    div h-oob="before" id=(item.id) { @for new in waiting.drain(..) { (new.html) } }
+                }
+                @if *was != item.shown().1 { (oob(item.html.clone())) }
+            } @else {
+                ({ waiting.push(item); "" })
+            }
+        }
+        @for new in waiting { (new.html) }
+    }
 }
 
-/// A piece merged into the one with its id.
+/// A piece merged into the one with its id, which stays as open as it was.
 fn beside(piece: &Markup) -> Markup {
     let html = &piece.0;
     let name = html.find(' ').unwrap_or(0);
@@ -307,10 +340,10 @@ fn unfinished(q: &NotifQuery) -> Markup {
 
 /// Asks for what the relays add to a list from the store. `floor` is the
 /// date of its last row: what is shown stays.
-fn asking(q: &NotifQuery, floor: Option<u64>) -> Markup {
+fn asking(q: &NotifQuery, of: u64, floor: Option<u64>) -> Markup {
     let (win, _) = window(q);
     let here = address(win, q.only.as_deref().and_then(What::from_key));
-    let mut url = format!("{here}&list=true&rest=true&col={}", q.col);
+    let mut url = format!("{here}&list=true&rest={of}&col={}", q.col);
     if let Some(floor) = floor {
         url.push_str(&format!("&floor={floor}"));
     }
@@ -330,8 +363,9 @@ fn asking(q: &NotifQuery, floor: Option<u64>) -> Markup {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
-    /// What the store has; the relays are still being asked.
-    Saved,
+    /// What the store has; the relays are still being asked, for the page
+    /// with this number.
+    Saved(u64),
     /// Everything there will be.
     Final,
 }
@@ -361,8 +395,45 @@ type Counts = [usize; What::ALL.len()];
 struct Drawn {
     strip: Markup,
     chips: Markup,
-    rows: Markup,
+    /// The headings and rows.
+    items: Vec<Item>,
+    /// What the list says below them.
+    after: Markup,
     receipts: Markup,
+}
+
+impl Drawn {
+    fn whole(&self) -> Markup {
+        html! {
+            div id="notifs" {
+                (self.strip)
+                @for item in &self.items { (item.html) }
+                (self.after)
+                (self.receipts)
+            }
+        }
+    }
+}
+
+/// A heading or a row, in an element with an id of its own: a column beside
+/// this one can show the same post, under the post's id.
+struct Item {
+    id: String,
+    html: Markup,
+}
+
+impl Item {
+    fn new(id: String, what: Markup) -> Self {
+        let html = html! { div class="notif-item" id=(id) { (what) } };
+        Item { id, html }
+    }
+
+    fn shown(&self) -> Shown {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        self.html.0.hash(&mut hash);
+        (self.id.clone(), hash.finish())
+    }
 }
 
 /// The list: newest first, split into New and Earlier.
@@ -372,7 +443,8 @@ async fn draw(app: &App, q: &NotifQuery, got: Got, stage: Stage, parents: &mut P
         return Drawn {
             strip: html! {},
             chips: html! {},
-            rows: html! {
+            items: vec![],
+            after: html! {
                 p class="state" { "Couldn't load notifications. " a href="/notifications" { "Try again" } }
             },
             receipts: html! {},
@@ -410,7 +482,7 @@ async fn draw(app: &App, q: &NotifQuery, got: Got, stage: Stage, parents: &mut P
     };
     let wait = match stage {
         // The rest of the page brings what this doesn't have in time.
-        Stage::Saved => PARENTS_FIRST,
+        Stage::Saved(_) => PARENTS_FIRST,
         Stage::Final => PARENTS_READ,
     };
     let parents = parents.read(app, parent_ids, wait).await;
@@ -420,23 +492,30 @@ async fn draw(app: &App, q: &NotifQuery, got: Got, stage: Stage, parents: &mut P
         .iter()
         .position(|ev| ev.created_at.as_secs() <= seen_before)
         .unwrap_or(notes.len());
-    let rows = html! {
+    let mut items: Vec<Item> = Vec::new();
+    for (ix, ev) in notes.iter().enumerate() {
+        let heading = |id: &str, text: &str| {
+            Item::new(id.into(), html! { h2 class="section-label" { (text) } })
+        };
+        if ix == split && split > 0 {
+            items.push(heading("notifs-earlier", "Earlier"));
+        } else if ix == 0 && split > 0 {
+            items.push(heading("notifs-new", "New"));
+        }
+        items.push(Item::new(
+            format!("n-{}", ev.id.to_hex()),
+            row(ev, &profiles, &parents, me, &mine),
+        ));
+    }
+    let after = html! {
         @if notes.is_empty() && stage == Stage::Final {
             p class="state" {
                 @if only.is_some() || secs < WINDOWS[2].1 { "Nothing in this time." }
                 @else { "Nothing yet. Replies, mentions and zaps on your posts show up here." }
             }
         }
-        @if split > 0 {
-            h2 class="section-label" { "New" }
-            @for ev in &notes[..split] { (row(ev, &profiles, &parents, me, &mine)) }
-        }
-        @if split < notes.len() {
-            @if split > 0 { h2 class="section-label" { "Earlier" } }
-            @for ev in &notes[split..] { (row(ev, &profiles, &parents, me, &mine)) }
-        }
-        @if stage == Stage::Saved {
-            (asking(q, notes.last().map(|ev| ev.created_at.as_secs())))
+        @if let Stage::Saved(of) = stage {
+            (asking(q, of, notes.last().map(|ev| ev.created_at.as_secs())))
         } @else if !complete {
             (unfinished(q))
         }
@@ -445,7 +524,8 @@ async fn draw(app: &App, q: &NotifQuery, got: Got, stage: Stage, parents: &mut P
     Drawn {
         strip: strip(win, only, &chips, q.col),
         chips,
-        rows,
+        items,
+        after,
         receipts: receipts(&suppressed, &profiles),
     }
 }
@@ -482,16 +562,25 @@ impl Parents {
             self.asked.extend(new);
             self.settle(stop).await;
         }
-        let mut shown = match self.rx {
-            Some(_) => app.notif_parents.lock().unwrap().clone(),
+        let mut last = app.notif_parents.lock().unwrap();
+        *last = self.known(&last, &ids);
+        last.clone()
+    }
+
+    fn known(
+        &self,
+        last: &HashMap<String, ParentNote>,
+        ids: &[String],
+    ) -> HashMap<String, ParentNote> {
+        let mut known = match self.rx {
+            Some(_) => last.clone(),
             // The core has answered for all of them: one it left out is
             // deleted, or gone.
             None => HashMap::new(),
         };
-        shown.extend(self.found.clone());
-        shown.retain(|id, _| ids.contains(id));
-        *app.notif_parents.lock().unwrap() = shown.clone();
-        shown
+        known.extend(self.found.clone());
+        known.retain(|id, _| ids.contains(id));
+        known
     }
 
     /// Take the core's answer, if it comes in time. It sends nothing when
@@ -773,8 +862,7 @@ fn row(
     };
     let about = parent.as_ref().and_then(|p| parents.get(p).map(|n| (p, n)));
     html! {
-        // An id on every row, so the relays' answer merges into the page.
-        article class="post notif" id=(if own_words { crate::pages::actions::post_dom_id(&ev.id) } else { format!("notif-{}", ev.id.to_hex()) }) {
+        article class="post notif" id=[own_words.then(|| crate::pages::actions::post_dom_id(&ev.id))] {
             div class="body" {
                 header {
                     (glyph(ev))
@@ -902,35 +990,47 @@ mod tests {
         assert_eq!(counts[What::Mention as usize], 51);
     }
 
-    /// Late answers go to the list that asked, or nowhere, and leave the
-    /// open menus around it alone.
+    /// Rows on the page aren't sent again: that would close a menu open in
+    /// one of them.
     #[test]
-    fn the_rest_joins_only_the_list_that_asked() {
-        let page = Drawn {
-            strip: strip("7d", None, &html! {}, false),
-            chips: chips("7d", None, &[1; What::ALL.len()], false),
-            rows: html! { p { "row" } },
-            receipts: receipts(&[], &HashMap::new()),
-        };
-        let res = merged(&page);
-        assert_eq!(res.headers()["H-Retarget"], "closest #notifs-rows");
-        assert_eq!(res.headers()["H-Reswap"], "morph");
+    fn the_rest_adds_only_what_the_page_lacks() {
+        let item = |id: &str, text: &str| Item::new(id.into(), html! { p { (text) } });
+        let shown: Vec<Shown> = [item("b", "Bob"), item("d", "Dan"), item("e", "Eve")]
+            .iter()
+            .map(Item::shown)
+            .collect();
+        let now = [
+            item("a", "Alice"),
+            item("b", "Bob"),
+            item("c", "Carol"),
+            item("d", "Dan, renamed"),
+            item("e", "Eve"),
+            item("f", "Frank"),
+        ];
         assert_eq!(
-            beside(&page.receipts)
-                .0
-                .find("<details h-oob=\"morph\" id="),
-            Some(0)
+            added(&shown, &now).into_string(),
+            [
+                "<div h-oob=\"before\" id=\"b\">",
+                &now[0].html.0,
+                "</div><div h-oob=\"before\" id=\"d\">",
+                &now[2].html.0,
+                "</div>",
+                &oob(now[3].html.clone()).0,
+                &now[5].html.0,
+            ]
+            .concat()
         );
-        assert!(
-            beside(&page.chips)
-                .0
-                .starts_with("<div h-oob=\"morph\" id=")
-        );
+        assert_eq!(added(&shown[..1], &now[1..2]).into_string(), "");
+        // The count and what was held back merge into what is there.
+        let receipts = beside(&receipts(&[], &HashMap::new())).0;
+        assert!(receipts.starts_with("<details h-oob=\"morph\" id="));
+        let chips = chips("7d", None, &[1; What::ALL.len()], false);
+        assert!(beside(&chips).0.starts_with("<div h-oob=\"morph\" id="));
     }
 
     #[test]
     fn an_empty_list_doesnt_load_forever_without_javascript() {
-        let html = asking(&NotifQuery::default(), None).into_string();
+        let html = asking(&NotifQuery::default(), 5, None).into_string();
         assert!(html.contains("<noscript><p class=\"state\">Nothing saved in this time."));
         assert!(html.contains("<div class=\"needs-js\"><div class=\"skeleton\""));
     }
@@ -945,12 +1045,17 @@ mod tests {
             ..Default::default()
         };
         let soon = || Instant::now() + PARENTS_FIRST;
+        let note = ParentNote {
+            author: Keys::generate().public_key(),
+            snippet: "words".into(),
+        };
+        let last = HashMap::from([("a".to_string(), note)]);
         parents.settle(soon()).await;
-        assert!(parents.rx.is_some(), "still asking");
+        assert_eq!(parents.known(&last, &["a".into()]).len(), 1, "still asking");
         // It found nothing, and says so by hanging up.
         drop(tx);
         parents.settle(soon()).await;
-        assert!(parents.rx.is_none() && parents.found.is_empty());
+        assert!(parents.known(&last, &["a".into()]).is_empty());
     }
 
     #[test]
@@ -961,9 +1066,9 @@ mod tests {
             col: true,
             ..Default::default()
         };
-        let html = asking(&q, Some(7)).into_string();
+        let html = asking(&q, 5, Some(7)).into_string();
         assert!(
-            html.contains("/notifications?window=24h&amp;only=zaps&amp;list=true&amp;rest=true&amp;col=true&amp;floor=7"),
+            html.contains("/notifications?window=24h&amp;only=zaps&amp;list=true&amp;rest=5&amp;col=true&amp;floor=7"),
             "{html}"
         );
         assert!(html.contains("<noscript>"), "{html}");

@@ -16,7 +16,7 @@ Photos you upload no longer say where you took them, and your timeline goes back
 ### Changed
 
 - **Uploads lose their private details first** (#42). Phones record where and when a photo or video was taken, and on what device. Satori now removes that before uploading JPEG, PNG, WebP and GIF pictures and MP4 and MOV videos, without lowering the quality. Any subtitles in a video are removed too, because some drones write their position there, and HDR photos are sent in standard range. Files Satori can't clean aren't uploaded, and it says so. WebM and MKV videos aren't cleaned yet, so they still go up as they are.
-- **Notifications open at once** (#46), on the newest ones Satori has. They used to wait up to 8 seconds for your relays. What the relays add joins the list without moving what you're reading or closing an open menu.
+- **Notifications open at once** (#46), on the newest ones Satori has. They used to wait up to 8 seconds for your relays. What the relays add joins the list without moving what you're reading or closing a menu you opened.
 - **Built on Satori 0.21.0's core.**
 
 ### Fixed
