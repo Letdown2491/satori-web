@@ -12,11 +12,11 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
-use satori_core::wallet::{Status, WalletEvent};
+use satori_core::wallet::{Status, WalletEvent, WalletInfo};
 use serde::Deserialize;
 
 use crate::form::Form;
-use crate::shell::{self, Nav};
+use crate::shell::{self, Icon, Nav, icon};
 use crate::state::{App, Flash, Shared};
 
 /// How long a connect waits for the wallet before the page shows what's
@@ -30,18 +30,6 @@ pub struct Pending {
     hosts: Vec<String>,
     notice: String,
     error: Option<String>,
-}
-
-fn sats(msat: u64) -> String {
-    let n = (msat / 1000).to_string();
-    let mut out = String::new();
-    for (i, c) in n.chars().enumerate() {
-        if i > 0 && (n.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// Where the section sits, so a change made without JavaScript comes
@@ -65,13 +53,13 @@ pub fn section(app: &App, from: From) -> Markup {
             h-target=[connecting.then_some("#wallet")] h-swap=[connecting.then_some("outer")] h-push-url=[connecting.then_some("false")] {
             @match &status {
                 Status::Ready(info) => {
+                    (balance_line(info, true))
                     p class="wallet-state on" {
-                        @if info.alias.is_empty() { "Connected" } @else { "Connected · " (info.alias) }
+                        @if info.alias.is_empty() { "Connected" } @else { "Connected to " (info.alias) }
                     }
-                    @if let Some(b) = info.balance_msat { p class="wallet-balance" { (sats(b)) " sats" } }
-                    p class="settings-hint" { "Zaps go out as NIP-57 requests, and your wallet pays the invoice." }
+                    p class="settings-hint" { "To add sats or see your payments, open your wallet app." }
                     @let dialog = crate::render::dialog_id("wallet");
-                    button type="button" class="quiet" popovertarget=(dialog) { "Disconnect" }
+                    button type="button" class="quiet danger" popovertarget=(dialog) { "Disconnect wallet" }
                     (crate::render::confirm(&dialog, "Disconnect this wallet?", "Zaps stop until you connect one again.", html! {
                         form method="post" action="/wallet/disconnect" h-target="#wallet" h-swap="outer" {
                             (back)
@@ -80,17 +68,23 @@ pub fn section(app: &App, from: From) -> Markup {
                     }))
                 }
                 Status::Connecting => {
-                    p class="wallet-state" { "Reaching the wallet…" }
-                    p class="settings-hint" { "Approve in your wallet app if it asks." }
+                    p class="wallet-state" { "Reaching your wallet…" }
+                    p class="settings-hint" { "If it asks, approve the connection there." }
                     noscript { p { a href="/wallet" { "Check again" } } }
                 }
                 Status::Disconnected => {
-                    p class="wallet-state" { "No wallet connected" }
+                    @if from == From::Wallet {
+                        div class="wallet-intro" {
+                            (icon(Icon::Zap))
+                            h2 { "Connect a Lightning wallet" }
+                        }
+                    }
+                    p class="settings-hint" { "Zap in sats from a wallet that supports Nostr Wallet Connect, such as Alby, Zeus, Rizful or Minibits." }
                     form method="post" action="/wallet/connect" class="wallet-connect" h-target="#wallet" h-swap="outer" {
                         label for="nwc" { "Connection string" }
                         input id="nwc" type="password" name="uri" required autocomplete="off" spellcheck="false"
-                            placeholder="nostr+walletconnect://…";
-                        p class="settings-hint" { "Your wallet app shows it under Nostr Wallet Connect (NWC)." }
+                            placeholder="nostr+walletconnect://…" aria-describedby="nwc-hint";
+                        p id="nwc-hint" class="settings-hint" { "Create a connection in your wallet app, then paste it here." }
                         (back)
                         button type="submit" class="primary" { "Connect" }
                     }
@@ -106,13 +100,39 @@ pub fn section(app: &App, from: From) -> Markup {
                     }
                 }
             }
-            p class="settings-hint" { "The connection secret stays in this server's secret store. It's never shown again, and never in a backup." }
+            @if !matches!(status, Status::Ready(_)) {
+                p class="settings-hint wallet-note" {
+                    "With this connection, Satori can spend from your wallet, up to any limit you set there. It stays on this server, is never shown again, and is never in a backup."
+                }
+            }
         }
     }
 }
 
+/// The balance, if the wallet shares one. `ask` has the page look again
+/// once the wallet has answered.
+fn balance_line(info: &WalletInfo, ask: bool) -> Markup {
+    html! {
+        p id="wallet-balance" class="wallet-balance"
+            h-get=[ask.then_some("/wallet/balance")] h-trigger=[ask.then_some("load delay:1500ms")]
+            h-target=[ask.then_some("#wallet-balance")] h-swap=[ask.then_some("outer")] h-push-url=[ask.then_some("false")] {
+            @if let Some(b) = info.balance_msat { (crate::render::sats(b / 1000)) }
+        }
+    }
+}
+
+/// GET /wallet/balance: the balance again.
+pub async fn balance(State(app): State<Shared>) -> Response {
+    let info = match app.core.wallet().status() {
+        Status::Ready(info) => info,
+        _ => WalletInfo::default(),
+    };
+    shell::fragment(balance_line(&info, false))
+}
+
 /// GET /wallet.
 pub async fn page(State(app): State<Shared>) -> Response {
+    app.core.refresh_wallet_balance();
     let body = html! { (section(&app, From::Wallet)) };
     shell::page(&app, "Wallet", Nav::None, body)
 }

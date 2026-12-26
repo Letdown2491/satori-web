@@ -655,7 +655,10 @@ fn posted(
                 return answer_keeping(key, attached, app, helm, Status::Failed(e));
             }
             Outcome::Undone => Status::Undone,
-            Outcome::Slow | Outcome::Scheduled { .. } | Outcome::Uploaded { .. } => {
+            Outcome::Slow
+            | Outcome::Unsure(_)
+            | Outcome::Scheduled { .. }
+            | Outcome::Uploaded { .. } => {
                 Status::Problem("Still sending. It will finish in the background.".into())
             }
         };

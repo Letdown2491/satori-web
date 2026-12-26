@@ -18,10 +18,12 @@
 //!   and a mention, for the notifications page.
 //! - `fixtures post <ws-url> <seconds-ago> <words>` has Alice post, dated
 //!   that long ago: for posts the server missed while the relay was away.
-//! - `fixtures wallet <ws-url>` runs a pretend Nostr Wallet Connect
-//!   wallet on the relay and prints its connection string. It answers
-//!   get_info and get_balance, and "pays" any invoice with a made-up
-//!   preimage. No money is involved.
+//! - `fixtures wallet <ws-url> [quiet|empty|silent]` runs a pretend Nostr
+//!   Wallet Connect wallet on the relay and prints its connection string.
+//!   It answers get_info and get_balance, and "pays" any invoice with a
+//!   made-up preimage. `quiet` keeps its balance to itself, `empty` has no
+//!   money left, and `silent` never says whether it paid. No money is
+//!   involved.
 //!
 //! The tester's key comes from SPIKE_KEY (a throwaway hex secret). Alice's
 //! and Bob's keys are made from fixed words, so they're the same each run.
@@ -65,7 +67,7 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
         sign(
             &alice,
             Kind::Metadata,
-            r#"{"name":"Alice","about":"Test account for Satori's local relay. Writes about tea and trains.","nip05":""}"#,
+            r#"{"name":"Alice","about":"Test account for Satori's local relay. Writes about tea and trains.","nip05":"","lud16":"alice@example.com"}"#,
             vec![],
             now - 9 * 86400,
         ),
@@ -227,7 +229,7 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
     out.push(sign(
         &carol,
         Kind::Metadata,
-        r#"{"name":"Carol","about":"A stranger to the tester."}"#,
+        r#"{"name":"Carol","about":"A stranger to the tester.","lud16":"carol@example.com"}"#,
         vec![],
         now - 9 * 86400,
     ));
@@ -294,6 +296,47 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
         ],
         now - 60,
     ));
+    // Ways to be paid (#55): Alice takes Lightning and other ways, Carol
+    // Lightning only, Bob other ways only, Dave nothing. Then a post that
+    // splits its zaps between Alice and Carol, and one that includes Bob,
+    // who can't take his share.
+    let targets = |who: &Keys, list: &[[&str; 2]]| {
+        let tags = list.iter().map(|[k, a]| t(&["payto", k, a])).collect();
+        sign(who, Kind::from(10133), "", tags, now - 9 * 86400)
+    };
+    out.push(targets(
+        &alice,
+        &[
+            ["bitcoin", "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"],
+            ["monero", "44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A"],
+            ["scruple", "xsl1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0saglnse"],
+            ["cashme", "$alice"],
+        ],
+    ));
+    out.push(targets(&bob, &[["venmo", "bob"]]));
+    let dave = person("satori-web test dave");
+    out.push(sign(
+        &dave,
+        Kind::Metadata,
+        r#"{"name":"Dave","about":"Takes no money."}"#,
+        vec![],
+        now - 9 * 86400,
+    ));
+    for (text, second) in [
+        ("Split between Alice and Carol.", &carol),
+        ("Split between Alice and Bob.", &bob),
+    ] {
+        out.push(sign(
+            &alice,
+            Kind::TextNote,
+            text,
+            vec![
+                t(&["zap", &alice.public_key().to_hex(), relay, "1"]),
+                t(&["zap", &second.public_key().to_hex(), relay, "1"]),
+            ],
+            now - 50,
+        ));
+    }
     // Alice pins her third post (NIP-51 kind 10001).
     out.push(sign(
         &alice,
@@ -307,7 +350,7 @@ fn events(tester: &Keys, relay: &str) -> Vec<Event> {
 
 /// A pretend NWC wallet: no info event, so clients use NIP-04, as
 /// NIP-47 says for wallets that don't announce their encryption.
-async fn wallet(url: &str) {
+async fn wallet(url: &str, mode: &str) {
     let service = person("satori-web test wallet");
     let secret = person("satori-web test wallet connection");
     println!(
@@ -343,14 +386,20 @@ async fn wallet(url: &str) {
                 "network": "regtest",
                 "methods": ["get_info", "get_balance", "pay_invoice"],
             }),
-            "get_balance" => serde_json::json!({ "balance": balance }),
-            "pay_invoice" => {
+            "pay_invoice" if mode == "silent" => continue,
+            "get_balance" if mode != "quiet" => {
+                let left = if mode == "empty" { 5_000 } else { balance };
+                serde_json::json!({ "balance": left })
+            }
+            "pay_invoice" if mode != "empty" => {
                 balance = balance.saturating_sub(21_000);
                 serde_json::json!({ "preimage": "00".repeat(32) })
             }
             _ => serde_json::Value::Null,
         };
-        let body = if result.is_null() {
+        let body = if method == "pay_invoice" && result.is_null() {
+            serde_json::json!({ "result_type": method, "error": { "code": "INSUFFICIENT_BALANCE", "message": "not enough" } })
+        } else if result.is_null() {
             serde_json::json!({ "result_type": method, "error": { "code": "NOT_IMPLEMENTED", "message": "not in this test wallet" } })
         } else {
             serde_json::json!({ "result_type": method, "result": result })
@@ -621,9 +670,10 @@ async fn main() {
             client.send_event(&ev).await.expect("send");
             println!("post {}", ev.id.to_hex());
         }
-        [_, "wallet", url] => wallet(url).await,
+        [_, "wallet", url] => wallet(url, "").await,
+        [_, "wallet", url, mode] => wallet(url, mode).await,
         [_, "people"] => {
-            for who in ["alice", "bob"] {
+            for who in ["alice", "bob", "carol", "dave"] {
                 let pk = person(&format!("satori-web test {who}")).public_key();
                 println!("{who} {}", pk.to_bech32().unwrap());
             }

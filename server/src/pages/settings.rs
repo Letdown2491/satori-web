@@ -195,6 +195,7 @@ fn save_theme(t: Theme) -> std::io::Result<()> {
 fn back(app: &App, outcome: Outcome, done: String, what: &str, tab: Tab) -> Response {
     match outcome {
         Outcome::Done => app.flash(Flash::Ok(done)),
+        Outcome::Unsure(why) => app.flash(Flash::Error(why)),
         Outcome::Failed(e) => app.flash(Flash::Error(format!("Couldn't {what}. {}", sentence(&e)))),
         Outcome::Slow => app.flash(Flash::Ok(
             "Still saving. Your signer or the relays are slow; it finishes in the background."

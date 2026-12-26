@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.13.0] - Unreleased
+
+A new zap page, a Zap button on profiles, and a clearer wallet setup, matching Android and desktop. Scruple eCash comes to the web in a later release.
+
+### Added
+
+- **Zap a person from their profile** (#55), not only their posts.
+- **Other ways to pay have their own tab.** It lists the person's payment targets, such as Bitcoin, Monero or Cash App, each with a QR code, the address, Copy and Open in wallet. Satori can't see these payments, so they don't show up as zaps.
+- **Your balance on the zap page,** if your wallet shares it. It says so when there isn't enough.
+- **Satori asks before a large zap,** above 10,000 sats.
+- **Edit your saved amounts from the zap page,** with the pencil beside them. They're still in Settings too.
+
+### Changed
+
+- **A new zap page:** a large amount you can type over, your saved amounts, a message, who can see the zap, and a button that says what it sends.
+- **The bolt opens the zap page when you have no wallet,** so you can still see the other ways to pay. It used to open the wallet page.
+- **A clearer wallet page.** It says what a wallet is for, which ones work, and that the connection lets Satori spend from it.
+- **Built on Satori 0.22.0's core.**
+
+### Fixed
+
+- **A zap page pays only once.** Pressing Zap twice, or going back to a page that has already paid without reloading it, no longer pays again.
+- **Satori no longer says "Zapped" when it doesn't know.** If your wallet doesn't answer in time, it tells you to check there before you try again.
+- **Zaps shared between several people wait for every payment,** and say how many were paid when some weren't. Before, only the first counted.
+- **Forms work again with JavaScript off** in browsers that hide where a form came from, such as Chromium. Satori refused them as if another site had sent them.
+
 ## [0.12.2] - 2026-12-24
 
 A private key pasted by mistake is no longer sent anywhere. If you've ever pasted your real key into search, treat it as exposed.

@@ -69,8 +69,17 @@ fn letters(target_type: &str) -> String {
     name.chars().take(2).collect()
 }
 
+/// Its name in the zap sheet, where "Scruple" alone could be taken for a
+/// zap in Scruple.
+pub fn name_in_sheet(t: &PaymentTarget) -> String {
+    match t.target_type.as_str() {
+        "scruple" => "Scruple on-chain".into(),
+        other => payto::display_name(other).to_string(),
+    }
+}
+
 /// "Testnet" or "Devnet": those coins aren't real.
-fn network_label(t: &PaymentTarget) -> Option<&'static str> {
+pub fn network_label(t: &PaymentTarget) -> Option<&'static str> {
     match payto::network(t) {
         Network::Main => None,
         Network::Test => Some("Testnet"),
@@ -176,13 +185,22 @@ fn card(i: usize, t: &PaymentTarget) -> Markup {
                 @if let Some(ticker) = payto::ticker(&t.target_type) { span class="ticker" { (ticker) } }
                 @if let Some(net) = network_label(t) { span class="pay-net" { (net) } }
             }
-            div class="qr" { (shell::qr_svg(&t.authority)) }
-            p class="pay-full" { code { (t.authority) } }
-            div class="dialog-buttons" {
-                button type="button" class="needs-js" h-copy=(t.authority) data-copy="text" { "Copy" }
-                a class="button" href=(payto::uri_for(t)) { "Open in wallet" }
+            (card_body(t, html! {
                 button type="button" popovertarget=(id) popovertargetaction="hide" { "Close" }
-            }
+            }))
+        }
+    }
+}
+
+/// The QR code, the address and its buttons, with `close` as the last.
+pub fn card_body(t: &PaymentTarget, close: Markup) -> Markup {
+    html! {
+        div class="qr" { (shell::qr_svg(&t.authority)) }
+        p class="pay-full" { code { (t.authority) } }
+        div class="dialog-buttons" {
+            button type="button" class="needs-js" h-copy=(t.authority) data-copy="text" { "Copy" }
+            a class="button" href=(payto::uri_for(t)) { "Open in wallet" }
+            (close)
         }
     }
 }

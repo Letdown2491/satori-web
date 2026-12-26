@@ -810,67 +810,16 @@ pub async fn revoke_direct(State(app): State<Shared>, Form(f): Form<ValueForm>) 
 // --- Wallet ------------------------------------------------------------------
 
 fn wallet_tab(app: &App) -> Markup {
-    let p = prefs();
-    let presets = p.presets();
-    let tab = Tab::Wallet;
     html! {
-        (group("Wallet", "Connect a Lightning wallet (NIP-47) and the bolt on every post zaps.", html! {
+        (group("Lightning wallet", "Zap in sats from a wallet you already use.", html! {
             (crate::pages::wallet::section(app, crate::pages::wallet::From::Settings))
         }))
-        (group("Zap presets", "The amounts the zap sheet offers. Add one from the sheet with + Save preset.", html! {
-            @for preset in &presets {
-                form class="settings-row" method="post" action="/settings/preset" {
-                    span class="settings-value" { (preset.sats) " sats" @if !preset.message.is_empty() { span class="settings-hint" { " · " (preset.message) } } }
-                    input type="hidden" name="sats" value=(preset.sats);
-                    input type="hidden" name="tab" value=(tab.key());
-                    button class="quiet remove" aria-label={ "Remove " (preset.sats) " sats" } { "×" }
-                }
+        (group("Saved amounts", crate::pages::zap::EDITOR_HINT, html! {
+            div class="settings-zaps" {
+                (crate::pages::zap::editor("settings", &Default::default(), None))
             }
-            (switch_row(
-                "Instant zap",
-                &if p.zap_instant { format!("A tap on the bolt sends {} sats at once.", p.instant_sats()) } else { "A tap on the bolt opens the zap sheet.".to_string() },
-                p.zap_instant, "/settings/instant", &[], tab))
         }))
     }
-}
-
-#[derive(Deserialize)]
-pub struct PresetForm {
-    sats: u64,
-    tab: Option<String>,
-}
-
-/// POST /settings/preset: take a zap preset away.
-pub async fn remove_preset(State(app): State<Shared>, Form(f): Form<PresetForm>) -> Response {
-    let mut kept = prefs().presets();
-    kept.retain(|p| p.sats != f.sats);
-    match crate::pages::settings::update_prefs(|p| p.zap_presets = kept) {
-        Ok(()) => app.flash(Flash::Ok("Preset removed.".into())),
-        Err(_) => app.flash(Flash::Error("Couldn't save the presets.".into())),
-    }
-    to(tab_of(f.tab.as_deref()))
-}
-
-#[derive(Deserialize)]
-pub struct OnForm {
-    on: bool,
-    tab: Option<String>,
-}
-
-/// POST /settings/instant: instant zap on or off.
-pub async fn set_instant(State(app): State<Shared>, Form(f): Form<OnForm>) -> Response {
-    match crate::pages::settings::update_prefs(|p| p.zap_instant = f.on) {
-        Ok(()) => app.flash(Flash::Ok(
-            if f.on {
-                "Instant zap is on."
-            } else {
-                "Instant zap is off."
-            }
-            .into(),
-        )),
-        Err(_) => app.flash(Flash::Error("Couldn't save that.".into())),
-    }
-    to(tab_of(f.tab.as_deref()))
 }
 
 // --- Appearance --------------------------------------------------------------

@@ -408,6 +408,24 @@ pub fn sentence(s: &str) -> String {
     }
 }
 
+/// 1234567 as "1,234,567".
+pub fn grouped(n: u64) -> String {
+    let n = n.to_string();
+    let mut out = String::new();
+    for (i, c) in n.chars().enumerate() {
+        if i > 0 && (n.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// "1 sat", "2,100 sats".
+pub fn sats(n: u64) -> String {
+    format!("{} {}", grouped(n), if n == 1 { "sat" } else { "sats" })
+}
+
 /// A confirmation (design.md, States, dialogs and messages): a question
 /// for a title, a sentence, then Cancel and the button that does it, on
 /// the right with the main one last. `form` is the form that acts, its

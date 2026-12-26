@@ -228,7 +228,6 @@ main { display: flow-root; }
 .post .actions .on, .act-menu > summary.on { color: var(--vermilion); }
 .post .actions .on .icon { fill: currentColor; }
 .post .actions .glyph { font-size: 16px; line-height: 18px; }
-.post .actions .off { opacity: 0.45; }
 .act-menu .menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 180px; background: var(--panel);
     border: 1px solid var(--hairline); border-radius: 8px; padding: 4px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
 .post .actions .menu a, .post .actions .menu button { display: flex; width: 100%; padding: 8px 12px; border-radius: 6px;
@@ -855,16 +854,22 @@ a.draft-snippet:hover { text-decoration: underline; }
 .draft-text { margin: 6px 0 0; padding: 10px 12px; background: var(--panel); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .draft-state { margin-right: auto; align-self: center; font-size: calc(var(--body) * 0.81); color: var(--muted); }
 
-/* Wallet (#17): the same section on its page and in Settings. */
-.wallet { padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 8px; }
+/* Wallet (#17, #55): the same section on its page and in Settings. */
+.wallet { padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 8px; }
 .wallet p { margin: 0; }
+.wallet-intro { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 12px; }
+.wallet-intro .icon { width: 36px; height: 36px; }
+.wallet-intro h2 { margin: 0; font-size: calc(var(--body) * 1.12); font-weight: 600; }
+.wallet-intro + .settings-hint { text-align: center; }
 .wallet-state { font-weight: 600; }
 .wallet-state.on::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 8px; vertical-align: 1px; }
-.wallet-balance { font: 600 calc(var(--body) * 1.5)/1.2 "Source Serif 4", Georgia, serif; }
+.wallet-balance { font-size: calc(var(--body) * 2); line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wallet-balance:empty { display: none; }
 .wallet-connect { display: flex; flex-direction: column; gap: 6px; }
-.wallet-connect label { color: var(--muted); font-size: calc(var(--body) * 0.88); }
+.wallet-connect label { font-size: calc(var(--body) * 0.88); font-weight: 500; }
 .wallet-connect input { width: 100%; }
-.wallet-connect button, .wallet > form:not(.wallet-connect) { align-self: flex-end; }
+.wallet-connect button { margin-top: 6px; }
+.wallet > button.danger { align-self: flex-start; color: var(--vermilion); padding-left: 0; }
 .wallet .inline-error { max-width: none; }
 .wallet .notice { margin: 0; }
 .wallet .notice form { display: block; margin: 8px 0 0; }
@@ -1056,34 +1061,85 @@ a.draft-snippet:hover { text-decoration: underline; }
 .dialog .dialog-buttons button.primary:hover { filter: brightness(1.08); }
 @media (max-width: 399px) { .post .actions .count { margin-right: 4px; } }
 
-/* --- The zap sheet (#37), desktop's views/zap.rs: the amount is the
-   big field, pills seed it, then the message, the anonymous switch and
-   Zap; other ways to pay sit at the foot. --- */
-.zap-sheet { padding: 8px 16px 24px; display: flex; flex-direction: column; gap: 14px; }
-.zap-note { margin: 0; color: var(--muted); font-size: calc(var(--body) * 0.88); }
-.zap-sheet form { display: flex; flex-direction: column; gap: 12px; margin: 0; }
-.zap-hero { display: flex; align-items: baseline; gap: 8px; }
-.zap-hero input { flex: 1; min-width: 0; font-size: 28px; font-weight: 600; padding: 8px 12px; font-variant-numeric: tabular-nums; }
+/* --- The zap sheet (#55; design.md, Zaps and wallets): who gets it, a
+   tab for each way to pay, the amount as the big number, the saved
+   ones, the message with who can see it, and one button. --- */
+.zap-sheet { padding: 4px 16px 24px; display: flex; flex-direction: column; gap: 16px; }
+.zap-sheet p { margin: 0; }
+.zap-sheet form { display: flex; flex-direction: column; gap: 16px; margin: 0; }
+#zap-tabs:not(:has(> *)) { display: none; }
+.zap-under { color: var(--muted); font-size: calc(var(--body) * 0.88); }
+.segments { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--hairline); border-radius: 10px; }
+.segments button, .segments label { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px;
+    padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer;
+    font-size: calc(var(--body) * 0.88); font-weight: 500; }
+.segments button:hover, .segments label:hover { color: var(--ink); }
+.segments [aria-current="true"], .segments label:has(:checked) { background: var(--panel); color: var(--ink); }
+.segments label:has(:focus-visible) { outline: 2px solid var(--vermilion); outline-offset: 2px; }
+.segments input { position: absolute; opacity: 0; pointer-events: none; }
+.segments .icon { width: 16px; height: 16px; }
+.zap-hero { display: flex; flex-direction: column; align-items: center; }
+.zap-hero input[type="text"] { width: 100%; padding: 0 8px; border-color: transparent; text-align: center; color: var(--vermilion);
+    font-size: min(calc(var(--body) * 2.8), 12vw); line-height: 1.3; font-weight: 600; font-variant-numeric: tabular-nums; }
+.zap-hero input[type="text"]:hover { border-color: var(--hairline); }
+.zap-hero input[type="text"]:focus { border-color: var(--ink); }
 .zap-hero span { color: var(--muted); }
 .pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.pills-label { color: var(--muted); font-size: calc(var(--body) * 0.81); margin-right: 2px; }
-.pill { font: inherit; font-size: calc(var(--body) * 0.88); padding: 4px 12px; border-radius: 999px; border: 1px solid var(--hairline); background: none; color: var(--ink); }
+.pill { font: inherit; font-size: calc(var(--body) * 0.88); min-height: 32px; padding: 4px 14px; border-radius: 8px; border: 1px solid var(--hairline); background: none; color: var(--ink); font-variant-numeric: tabular-nums; }
 .pill:hover { border-color: var(--muted); }
-.pill[aria-pressed="true"] { border-color: var(--vermilion); color: var(--vermilion); }
-.zap-sheet .check { display: flex; align-items: center; gap: 8px; }
-.zap-buttons { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.zap-buttons .primary { min-width: 120px; }
-.zap-edit > summary { color: var(--muted); font-size: calc(var(--body) * 0.88); cursor: pointer; }
-.zap-edit ul { list-style: none; margin: 6px 0 0; padding: 0; }
-.zap-edit li { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; }
-.zap-edit .muted { color: var(--muted); }
-.zap-sheet .zap-instant { gap: 4px; border-top: 1px solid var(--hairline); padding-top: 12px; }
+.pill[aria-pressed="true"] { border-color: var(--vermilion); background: var(--panel); }
+.zap-saved { display: flex; align-items: flex-start; gap: 8px; }
+.zap-saved .pills { flex: 1; }
+.zap-pencil { min-width: 32px; min-height: 32px; display: grid; place-items: center; padding: 4px; }
+.zap-pencil .icon { width: 18px; height: 18px; }
+.zap-seen { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.zap-seen:has(#zap-anon:checked) .as-public, .zap-seen:not(:has(#zap-anon:checked)) .as-anon { display: none; }
+.zap-go { display: flex; flex-direction: column; gap: 8px; }
+.zap-go .inline-error { max-width: none; text-align: center; }
+.zap-go > .settings-hint { text-align: center; }
+.zap-go button.primary, .zap-setup .primary, .wallet-connect .primary { padding: 12px 16px; font-size: var(--body); text-align: center; }
+.zap-go > .primary, .zap-go noscript .primary { width: 100%; }
+.zap-go button:disabled { opacity: 0.5; cursor: default; filter: none; }
+.zap-balance { align-self: center; padding: 4px 8px; color: var(--muted); font-size: calc(var(--body) * 0.88); text-decoration: none; text-align: center; }
+.zap-balance.short { color: var(--error); }
+.zap-balance:hover { color: var(--ink); }
+.zap-sure { padding: 12px 16px; border: 1px solid var(--hairline); border-radius: 12px; background: var(--panel); display: flex; flex-direction: column; gap: 12px; }
+.zap-sure strong { display: block; font-weight: 600; }
+.zap-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.zap-none, .zap-setup { padding: 24px 0; text-align: center; color: var(--muted); }
+.zap-setup { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.zap-setup > .icon { width: 36px; height: 36px; color: var(--ink); }
+.zap-setup h2 { margin: 0; color: var(--ink); font-size: calc(var(--body) * 1.12); font-weight: 600; }
+.zap-setup .primary { margin-top: 8px; }
+.zap-others { list-style: none; margin: 0; padding: 4px; border-radius: 12px; background: var(--panel); }
+.zap-others button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; border: 0; background: none; font: inherit; text-align: left; }
+.zap-others button:hover .pay-name { text-decoration: underline; }
+.zap-others .mark { width: 18px; height: 18px; flex: none; display: inline-grid; place-items: center; }
+.zap-others .mark .icon { width: 18px; height: 18px; }
+.zap-others .pay-name { flex: 1; min-width: 0; }
+.zap-others .ticker { color: var(--muted); font-size: calc(var(--body) * 0.81); }
+.zap-back button { align-self: flex-start; padding-left: 0; }
+.zap-target .pay-card { text-align: center; }
+.zap-target .pay-full { margin-top: 14px; }
+.zap-target .pay-card .dialog-buttons { margin-top: 16px; align-items: center; }
+.zap-target > .settings-hint { text-align: center; }
+/* The saved amounts, from the sheet's pencil and in Settings. */
+.zap-editor { display: flex; flex-direction: column; gap: 12px; }
+.zap-editor p, .zap-editor form { margin: 0; }
+.zap-editor .inline-error { max-width: none; }
+.zap-editor ul { list-style: none; margin: 0; padding: 0; }
+.zap-editor li { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 40px; border-bottom: 1px solid var(--hairline); }
+.zap-editor li > span { min-width: 0; overflow-wrap: anywhere; }
+.zap-editor .zap-add { display: flex; flex-direction: row; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.zap-add label { display: flex; flex-direction: column; gap: 4px; flex: 2 1 160px; font-size: calc(var(--body) * 0.88); font-weight: 500; }
+.zap-add label:first-of-type { flex: 1 1 96px; }
+.zap-add button { min-height: 40px; }
+.zap-editor .zap-instant { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--hairline); padding-top: 12px; }
+.settings-zaps { padding: 8px 16px 12px; }
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: none; border: 0; padding: 4px 0; color: var(--ink); font: inherit; text-align: left; }
 .switch::after { content: ""; flex: none; width: 34px; height: 20px; border-radius: 999px; background: var(--hairline);
   background-image: radial-gradient(circle at 10px 50%, var(--ink) 6px, transparent 6.5px); }
 .switch[aria-checked="true"]::after { background-color: var(--vermilion); background-image: radial-gradient(circle at 24px 50%, var(--on-vermilion) 6px, transparent 6.5px); }
-.zap-others { border-top: 1px solid var(--hairline); padding-top: 4px; }
-.zap-others .settings-group { padding-left: 0; }
 
 /* --- Skeleton rows (#38), desktop's states::skeleton_rows: where a
    list will appear, a disc and three bars per row in the hairline

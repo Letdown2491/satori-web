@@ -24,6 +24,15 @@ pub enum Nav {
     None,
 }
 
+/// Other sites never learn which page you came from. helm.js also relies on
+/// it: with a referrer, "‹ Back" in a new tab would do nothing.
+const REFERRER: &str = "no-referrer";
+
+/// Without JavaScript, our own forms have to say where they come from: with
+/// `no-referrer`, browsers send them with `Origin: null`, and the cross-site
+/// check (auth.rs) refuses that. Other sites still learn nothing.
+const REFERRER_NO_SCRIPT: &str = "same-origin";
+
 /// The security headers every response carries. Images, fonts and scripts
 /// all come from this server, so the browser never contacts anyone else
 /// (0.7's posture, `src/http.ts`). The one exception is asked for: a
@@ -42,10 +51,7 @@ pub fn secure(mut res: Response) -> Response {
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    h.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static("no-referrer"),
-    );
+    h.insert(header::REFERRER_POLICY, HeaderValue::from_static(REFERRER));
     h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
     res
 }
@@ -91,6 +97,24 @@ pub fn is_fragment_request(headers: &axum::http::HeaderMap) -> bool {
     is_helm_request(headers) && headers.get("h-target").is_some_and(|t| t != "body")
 }
 
+/// Go to `url` after an action that a signer may have answered. helm.js
+/// doesn't follow `H-Redirect` in a signed answer, so the page it gets loads
+/// `url` itself, address and all.
+pub fn go(headers: &axum::http::HeaderMap, url: &str) -> Response {
+    if !is_helm_request(headers) {
+        return axum::response::Redirect::to(url).into_response();
+    }
+    bare(
+        "One moment",
+        html! {
+            p class="state" role="status" h-get=(url) h-trigger="load" h-target="body" h-select="body"
+                h-swap="inner" h-push-url="true" {
+                a href=(url) { "Continue" }
+            }
+        },
+    )
+}
+
 pub fn fragment(m: Markup) -> Response {
     secure(m.into_response())
 }
@@ -101,7 +125,8 @@ fn head(title: &str, extra: Option<Markup>) -> Markup {
             @if let Some(extra) = extra { (extra) }
             meta charset="utf-8";
             meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover";
-            meta name="referrer" content="no-referrer";
+            meta name="referrer" content=(REFERRER);
+            noscript { meta name="referrer" content=(REFERRER_NO_SCRIPT); }
             title { (title) " · Satori" }
             link rel="stylesheet" href=(assets::url("satori.css"));
             link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='none' stroke='%23DF6A4F' stroke-width='2.4'/%3E%3C/svg%3E";
@@ -508,6 +533,17 @@ mod tests {
             h.insert(*k, HeaderValue::from_static(v));
         }
         h
+    }
+
+    /// A form sent without JavaScript has to pass auth.rs's check.
+    #[test]
+    fn our_own_forms_say_where_they_come_from() {
+        let res = secure(().into_response());
+        assert_eq!(res.headers()["referrer-policy"], "no-referrer");
+        let page = head("t", None).into_string();
+        assert!(
+            page.contains(r#"<noscript><meta name="referrer" content="same-origin"></noscript>"#)
+        );
     }
 
     /// A boosted link loads a whole page; a loader with its own target

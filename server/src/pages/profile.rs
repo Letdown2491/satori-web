@@ -166,6 +166,9 @@ fn header(
                     @if me == Some(pk) {
                         a class="button" href="/profile/edit" { "Edit profile" }
                     } @else {
+                        @if profile.is_some_and(|p| !p.lud.trim().is_empty()) || !targets.is_empty() {
+                            a class="button" href={ (link) "/zap" } { "Zap" }
+                        }
                         a class="button" href={ "/m/" (render::npub(&pk)) } { "Message" }
                         (follow_button(&link, app.core.is_following(&pk), None))
                         details class="more-menu" h-dismiss {
@@ -420,12 +423,6 @@ const TARGETS_LATE: Duration = Duration::from_secs(4);
 
 /// Their NIP-A3 payment targets: the core's, store first. With `wait`
 /// long enough, a stored list is checked against the relays once.
-/// Their targets for the zap sheet: what the store has, or what the
-/// relays send in the header's first wait.
-pub async fn payment_targets_now(app: &App, pk: PublicKey) -> Vec<PaymentTarget> {
-    payment_targets(app, pk, TARGETS_FIRST).await
-}
-
 async fn payment_targets(app: &App, pk: PublicKey, wait: Duration) -> Vec<PaymentTarget> {
     if wait.is_zero() {
         return Vec::new();
@@ -773,7 +770,7 @@ pub async fn vouch(
     signer::publish(&app, rx, render).await
 }
 
-fn not_found() -> Response {
+pub(crate) fn not_found() -> Response {
     (
         StatusCode::NOT_FOUND,
         shell::bare(

@@ -85,6 +85,7 @@ fn main() {
         held_drafts: Default::default(),
         drafts_syncing: Default::default(),
         wallet_pending: Default::default(),
+        zap_codes: Default::default(),
     });
 
     let router = Router::new()
@@ -142,11 +143,6 @@ fn main() {
             post(pages::settings_tabs::clear_media),
         )
         .route("/settings/rebuild", post(pages::settings_tabs::rebuild))
-        .route(
-            "/settings/preset",
-            post(pages::settings_tabs::remove_preset),
-        )
-        .route("/settings/instant", post(pages::settings_tabs::set_instant))
         .route("/network", get(pages::network::page))
         .route("/network/follow", post(pages::network::follow))
         .route("/network/mute", post(pages::network::mute))
@@ -216,9 +212,17 @@ fn main() {
         .route("/e/{id}/repost", post(pages::actions::repost))
         .route(
             "/e/{id}/zap",
-            get(pages::zap::page).post(pages::actions::zap),
+            get(pages::zap::post_page).post(pages::actions::zap),
         )
-        .route("/zap/presets", post(pages::zap::presets))
+        .route(
+            "/p/{id}/zap",
+            get(pages::zap::person_page).post(pages::zap::zap_person),
+        )
+        .route("/e/{id}/zap/tabs", get(pages::zap::post_tabs))
+        .route("/p/{id}/zap/tabs", get(pages::zap::person_tabs))
+        .route("/zap/button", get(pages::zap::button))
+        .route("/zap/balance", get(pages::zap::balance))
+        .route("/zap/amounts", post(pages::zap::amounts))
         .route("/zap/instant", post(pages::zap::instant))
         .route("/e/{id}/delete", post(pages::actions::delete))
         .route("/e/{id}/menu", get(pages::post_menu::page))
@@ -245,6 +249,7 @@ fn main() {
         .route("/lists/{d}/private", get(pages::library::private))
         .route("/wallet", get(pages::wallet::page))
         .route("/wallet/status", get(pages::wallet::status))
+        .route("/wallet/balance", get(pages::wallet::balance))
         .route("/wallet/connect", post(pages::wallet::connect))
         .route("/wallet/allow", post(pages::wallet::allow))
         .route("/wallet/disconnect", post(pages::wallet::disconnect))

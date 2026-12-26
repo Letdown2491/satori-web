@@ -23,6 +23,7 @@ use serde::Deserialize;
 
 use crate::pages::compose::{self, At, Status};
 use crate::pages::post::{self, note_id};
+use crate::pages::zap;
 use crate::shell::{self, Icon, Nav, icon};
 use crate::signer::{self, Outcome};
 use crate::state::{App, Flash, Held, Shared};
@@ -163,9 +164,9 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
                 }
             }
 
-            // Desktop's bolt: a tap zaps the instant amount, or with
-            // instant zap off opens the sheet; the post menu's "Zap an
-            // amount" opens it either way.
+            // Desktop's bolt: a tap zaps the instant amount. With that off,
+            // or no wallet, it opens the sheet, which has their other ways
+            // to be paid. The post menu's "Zap an amount" always opens it.
             @if let (true, Some(sats)) = (mine.wallet, mine.instant) {
                 form method="post" action={ (base) "/zap" } h-target=(target) h-swap="outer"
                     h-optimistic="class:on" h-optimistic-target={ "#zap-" (k) } {
@@ -173,13 +174,9 @@ pub fn bar(ev: &Event, mine: &Mine) -> Markup {
                         aria-label={ @if zapped { "Zapped. Zap " (sats) " more sats" } @else { "Zap " (sats) " sats" } }
                         title={ "Zap " (sats) " sats" } { (icon(Icon::Zap)) }
                 }
-            } @else if mine.instant.is_none() {
+            } @else {
                 a id={ "zap-" (k) } href={ (base) "/zap" } class=[zapped.then_some("on")]
                     aria-label=(if zapped { "Zapped. Zap again" } else { "Zap" }) title="Zap" { (icon(Icon::Zap)) }
-            } @else {
-                a href="/wallet" class="off" aria-label="Zap (connect a wallet first)" title="Connect a wallet to zap" {
-                    (icon(Icon::Zap))
-                }
             }
 
             details class="act-menu" h-dismiss {
@@ -373,6 +370,7 @@ pub fn oob(piece: Markup) -> Markup {
 pub(crate) fn outcome_toast(outcome: Outcome) -> Option<Status> {
     match outcome {
         Outcome::Done | Outcome::Undone => None,
+        Outcome::Unsure(why) => Some(Status::Problem(why)),
         Outcome::Failed(e) => Some(Status::Problem(format!(
             "That didn't go through. {}",
             sentence(&e)
@@ -467,96 +465,45 @@ pub async fn repost(
     signer::publish(&app, rx, render).await
 }
 
-#[derive(Deserialize, Default)]
-pub struct ZapForm {
-    /// The amount; none is a tap on the bolt, the instant amount.
-    #[serde(default)]
-    sats: Option<String>,
-    #[serde(default)]
-    message: String,
-    /// "1": sign the request with a throwaway key.
-    #[serde(default)]
-    anon: Option<String>,
-    /// "sheet" when it came from the zap sheet.
-    #[serde(default)]
-    from: String,
-}
-
 /// POST /e/{id}/zap: a tap on the bolt, or the zap sheet's Zap.
 pub async fn zap(
     State(app): State<Shared>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    Form(f): Form<ZapForm>,
+    Form(f): Form<zap::ZapForm>,
 ) -> Response {
     let helm = shell::is_helm_request(&headers);
     let Some(ev) = find(&app, &id).await else {
         return gone();
     };
-    let sheet = f.from == "sheet";
-    let sats = match f.sats.as_deref().map(str::trim) {
-        None | Some("") if !sheet => Some(crate::pages::settings::prefs().instant_sats()),
-        Some(n) => crate::pages::zap::amount(n),
-        None => None,
-    };
-    let message = f.message.trim().to_string();
-    let problem = if !Mine::now(&app).wallet {
-        Some("Connect a wallet to zap.".to_string())
-    } else if sats.is_none() {
-        Some("How many sats? A whole number, up to 100,000,000.".to_string())
-    } else if message.chars().count() > satori_core::wallet::MESSAGE_CAP {
-        Some(format!(
-            "A message can be up to {} characters.",
-            satori_core::wallet::MESSAGE_CAP
-        ))
-    } else {
-        None
-    };
-    if let Some(problem) = problem {
-        if sheet {
-            return crate::pages::zap::again(
-                &app,
-                &ev,
-                f.sats.as_deref(),
-                &f.message,
-                f.anon.is_some(),
-                &problem,
-            )
-            .await;
-        }
-        return settle(&app, helm, &ev, Some(Status::Problem(problem)));
+    if f.from == "sheet" {
+        return zap::send(&app, headers, zap::Target::Post(Box::new(ev)), f).await;
     }
-    let privacy = if f.anon.is_some() {
-        satori_core::wallet::ZapPrivacy::Anonymous
-    } else {
-        satori_core::wallet::ZapPrivacy::Attributed
-    };
-    let rx = app
-        .core
-        .zap(ev.clone(), sats.unwrap_or(0) * 1000, message, privacy);
+    // The bolt, with nothing typed: the instant amount.
+    if !app.core.wallet().is_ready() {
+        let problem = Status::Problem("Connect a wallet to zap.".into());
+        return settle(&app, helm, &ev, Some(problem));
+    }
+    let prefs = crate::pages::settings::prefs();
+    // A page from before you turned it off still has the old bolt.
+    if !prefs.zap_instant {
+        let problem = "Zap with one tap is off. Tap the bolt again to choose an amount.";
+        return settle(&app, helm, &ev, Some(Status::Problem(problem.into())));
+    }
+    let msat = prefs.instant_sats() * 1000;
+    let privacy = satori_core::wallet::ZapPrivacy::Attributed;
+    let people = zap::receivers(&ev, msat);
+    let rx = app.core.zap(ev.clone(), msat, String::new(), privacy);
     let render: signer::Render = Box::new(move |app, outcome| {
-        let outcome = match outcome {
-            Outcome::Failed(reason) => Outcome::Failed(zap_reason(&reason)),
-            other => other,
+        let toast = match outcome {
+            Outcome::Failed(why) => Some(Status::Problem(zap::failed(&why))),
+            Outcome::Unsure(why) => Some(Status::Problem(why)),
+            Outcome::Slow => Some(Status::Problem(zap::SLOW.into())),
+            other => outcome_toast(other),
         };
-        if sheet {
-            return crate::pages::zap::done(app, &ev, outcome);
-        }
-        settle(app, helm, &ev, outcome_toast(outcome))
+        settle(app, helm, &ev, toast)
     });
-    signer::zap(&app, rx, render).await
-}
-
-/// A zap failure in plain words. The core's reasons are short notes for
-/// logs ("no lightning address for <hex>").
-fn zap_reason(reason: &str) -> String {
-    if reason.starts_with("no lightning address") {
-        return "They haven't set up a lightning address, so they can't take zaps yet.".into();
-    }
-    if reason.contains("already in flight") {
-        return "A zap on this post is already on its way.".into();
-    }
-    sentence(reason)
+    signer::zap(&app, rx, people, render).await
 }
 
 #[derive(Deserialize)]

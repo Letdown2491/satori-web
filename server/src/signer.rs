@@ -60,9 +60,98 @@ pub enum Flow {
     /// A post signed now and kept until its time.
     Schedule(mpsc::UnboundedReceiver<ScheduleEvent>, Render),
     /// A zap: its request is signed, then the wallet pays.
-    Zap(WalletResultRx, Render),
+    Zap(ZapWait, Render),
     /// Opening new direct messages: the browser decrypts them in batches.
     Dms(mpsc::UnboundedReceiver<DmEvent>, Render),
+}
+
+/// A zap's payments, one for each person it pays.
+pub struct ZapWait {
+    rx: WalletResultRx,
+    /// Payments that haven't ended.
+    left: usize,
+    total: usize,
+    paid: usize,
+    failed: Option<String>,
+    /// Payments the wallet said nothing certain about.
+    unsure: usize,
+}
+
+impl ZapWait {
+    fn new(rx: WalletResultRx, total: usize) -> Self {
+        Self {
+            rx,
+            left: total,
+            total,
+            paid: 0,
+            failed: None,
+            unsure: 0,
+        }
+    }
+
+    /// Take the next event in; the zap's outcome once all have ended.
+    fn take(&mut self, ev: Option<WalletEvent>) -> Option<Outcome> {
+        match ev {
+            Some(WalletEvent::ZapPaid { .. }) => self.paid += 1,
+            Some(WalletEvent::ZapUncertain { .. }) => self.unsure += 1,
+            Some(WalletEvent::ZapFailed { reason, .. }) => {
+                self.failed.get_or_insert(reason);
+            }
+            // Refused before anything was paid.
+            Some(WalletEvent::ZapBusy { .. }) => {
+                return Some(Outcome::Failed("a zap here is already on its way".into()));
+            }
+            Some(_) => return None,
+            None => {
+                if self.paid == 0 && self.failed.is_none() && self.unsure == 0 {
+                    self.unsure = 1;
+                }
+                self.left = 1;
+            }
+        }
+        self.left -= 1;
+        (self.left == 0).then(|| self.outcome())
+    }
+
+    fn outcome(&mut self) -> Outcome {
+        let why = self.failed.take();
+        if self.paid == self.total {
+            return Outcome::Done;
+        }
+        if self.paid == 0 && self.unsure == 0 {
+            return Outcome::Failed(why.unwrap_or_default());
+        }
+        if self.total == 1 {
+            return Outcome::Unsure(
+                "Your wallet didn't say whether it paid. Check it before you try again.".into(),
+            );
+        }
+        let was = |n: usize| if n == 1 { "was" } else { "were" };
+        let mut said = format!(
+            "{} of the {} people in this split {} paid.",
+            self.paid,
+            self.total,
+            was(self.paid)
+        );
+        if self.unsure > 0 {
+            said.push_str(&format!(" Your wallet didn't say about {}.", self.unsure));
+        }
+        if let Some(why) = why {
+            said.push_str(&format!(" {}", crate::render::sentence(&why)));
+        }
+        said.push_str(" Check your wallet before you try again.");
+        Outcome::Unsure(said)
+    }
+
+    /// The page stops waiting. The core gives up on a split at its first
+    /// receiver with no Lightning address, without ending the others, so
+    /// say what is known rather than that it may still go through.
+    fn out_of_time(&mut self) -> Outcome {
+        if self.failed.is_some() && self.paid + self.unsure > 0 {
+            return self.outcome();
+        }
+        Outcome::Slow
+    }
 }
 
 /// How a publishing action ends, for its page to show.
@@ -81,6 +170,8 @@ pub enum Outcome {
     /// Sent, or there was nothing to change.
     Done,
     Failed(String),
+    /// A zap that may have been paid, in full or in part: what to say.
+    Unsure(String),
     Undone,
     /// Still working when the page stopped waiting; it finishes anyway.
     Slow,
@@ -98,9 +189,10 @@ pub async fn publish(app: &App, rx: PublishRx, render: Render) -> Response {
     drive(app, Flow::Publish(rx, render)).await
 }
 
-/// Start a zap and wait for the wallet's answer, carrying signer requests.
-pub async fn zap(app: &App, rx: WalletResultRx, render: Render) -> Response {
-    drive(app, Flow::Zap(rx, render)).await
+/// Start a zap and wait for the wallet's answers, one for each of the
+/// `people` it pays, carrying signer requests.
+pub async fn zap(app: &App, rx: WalletResultRx, people: usize, render: Render) -> Response {
+    drive(app, Flow::Zap(ZapWait::new(rx, people), render)).await
 }
 
 /// Open new direct messages and wait for it, carrying the decrypt requests.
@@ -222,8 +314,8 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                     }
                     Flow::Publish(_, render)
                     | Flow::Schedule(_, render)
-                    | Flow::Zap(_, render)
                     | Flow::Dms(_, render) => render(app, Outcome::Slow),
+                    Flow::Zap(mut zap, render) => render(app, zap.out_of_time()),
                 };
             }
         }
@@ -248,19 +340,10 @@ pub async fn step(flow: &mut Flow) -> Option<Step> {
             // The action ended without publishing: nothing needed changing.
             None => Some(Step::Ended(Outcome::Done)),
         },
-        Flow::Zap(rx, _) => match rx.recv().await {
-            Some(WalletEvent::ZapPaid { .. }) => Some(Step::Ended(Outcome::Done)),
-            Some(WalletEvent::ZapFailed { reason, .. }) => {
-                Some(Step::Ended(Outcome::Failed(reason)))
-            }
-            Some(WalletEvent::ZapUncertain { .. }) => Some(Step::Ended(Outcome::Failed(
-                "The wallet didn't say whether it paid. Check it before you try again.".into(),
-            ))),
-            Some(_) => None,
-            None => Some(Step::Ended(Outcome::Failed(
-                "The zap stopped before the wallet answered.".into(),
-            ))),
-        },
+        Flow::Zap(wait, _) => {
+            let ev = wait.rx.recv().await;
+            wait.take(ev).map(Step::Ended)
+        }
         // The conversations come twice, from memory and after the sync;
         // the page shows the mailbox once the sync ends.
         Flow::Dms(rx, _) => match rx.recv().await {
@@ -431,7 +514,92 @@ pub fn no_swap() -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::read_answer;
+    use super::*;
+
+    fn zap_of(people: usize) -> ZapWait {
+        ZapWait::new(mpsc::unbounded_channel().1, people)
+    }
+
+    fn paid() -> Option<WalletEvent> {
+        Some(WalletEvent::ZapPaid {
+            note: "n".into(),
+            req: "r".into(),
+            msat: 1,
+        })
+    }
+
+    fn unpaid() -> Option<WalletEvent> {
+        Some(WalletEvent::ZapFailed {
+            note: "n".into(),
+            reason: "their Lightning wallet didn't answer".into(),
+        })
+    }
+
+    fn unknown() -> Option<WalletEvent> {
+        Some(WalletEvent::ZapUncertain {
+            note: "n".into(),
+            req: "r".into(),
+            msat: 1,
+        })
+    }
+
+    /// Only a zap that paid nobody may come back to the sheet to be sent
+    /// again.
+    #[test]
+    fn a_zap_failed_only_when_nothing_was_paid() {
+        assert!(matches!(zap_of(1).take(paid()), Some(Outcome::Done)));
+        assert!(matches!(zap_of(1).take(unpaid()), Some(Outcome::Failed(_))));
+        assert!(matches!(
+            zap_of(1).take(unknown()),
+            Some(Outcome::Unsure(_))
+        ));
+        // It stopped without a word: it may have paid.
+        assert!(matches!(zap_of(1).take(None), Some(Outcome::Unsure(_))));
+        let busy = WalletEvent::ZapBusy { note: "n".into() };
+        assert!(matches!(
+            zap_of(1).take(Some(busy)),
+            Some(Outcome::Failed(_))
+        ));
+    }
+
+    #[test]
+    fn a_split_zap_waits_for_everyone() {
+        let mut z = zap_of(2);
+        assert!(z.take(paid()).is_none());
+        assert!(matches!(z.take(paid()), Some(Outcome::Done)));
+
+        let mut z = zap_of(2);
+        assert!(z.take(unpaid()).is_none());
+        assert!(matches!(z.take(unpaid()), Some(Outcome::Failed(_))));
+
+        for events in [[paid(), unpaid()], [unpaid(), paid()]] {
+            let mut z = zap_of(2);
+            let [first, second] = events;
+            assert!(z.take(first).is_none());
+            let Some(Outcome::Unsure(why)) = z.take(second) else {
+                panic!("some of it was paid");
+            };
+            assert_eq!(
+                why,
+                "1 of the 2 people in this split was paid. Their Lightning wallet didn't answer. Check your wallet before you try again."
+            );
+        }
+
+        let mut z = zap_of(2);
+        assert!(z.take(unpaid()).is_none());
+        let Some(Outcome::Unsure(why)) = z.take(unknown()) else {
+            panic!("one may have been paid");
+        };
+        assert!(why.starts_with(
+            "0 of the 2 people in this split were paid. Your wallet didn't say about 1. Their"
+        ));
+
+        // Stopped after the second of three: not "may still go through".
+        let mut z = zap_of(3);
+        assert!(z.take(paid()).is_none() && z.take(unpaid()).is_none());
+        assert!(matches!(z.out_of_time(), Outcome::Unsure(_)));
+        assert!(matches!(zap_of(3).out_of_time(), Outcome::Slow));
+    }
 
     #[test]
     fn a_batch_answer_hands_the_core_its_results() {
