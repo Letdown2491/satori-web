@@ -48,10 +48,11 @@ impl Theme {
 }
 
 /// A zap amount kept as a pill on the zap sheet, with an optional
-/// message (desktop's `zap_presets`).
+/// message (desktop's `zap_presets`). In sats, or grains for Scruple.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ZapPreset {
-    pub sats: u64,
+    #[serde(rename = "sats")]
+    pub amount: u64,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub message: String,
 }
@@ -75,6 +76,9 @@ pub struct Prefs {
     /// The zap sheet's pills; empty means the built-ins.
     #[serde(default)]
     pub zap_presets: Vec<ZapPreset>,
+    /// The same, for zaps in Scruple, in grains.
+    #[serde(default)]
+    pub zap_grain_presets: Vec<ZapPreset>,
     /// A tap on the bolt zaps at once (desktop's default); off, it opens
     /// the zap sheet.
     #[serde(default = "on")]
@@ -116,6 +120,7 @@ impl Default for Prefs {
             new_posts_hidden: false,
             recent_sources: Vec::new(),
             zap_presets: Vec::new(),
+            zap_grain_presets: Vec::new(),
             zap_instant: on(),
             zap_instant_sats: instant_sats(),
             attestr_relay: false,
@@ -129,17 +134,15 @@ impl Default for Prefs {
 impl Prefs {
     /// The pills: the saved ones, or desktop's built-ins.
     pub fn presets(&self) -> Vec<ZapPreset> {
-        if self.zap_presets.is_empty() {
-            [21, 100, 500, 1000, 2100, 5000]
-                .into_iter()
-                .map(|sats| ZapPreset {
-                    sats,
-                    message: String::new(),
-                })
-                .collect()
-        } else {
-            self.zap_presets.iter().take(PRESET_CAP).cloned().collect()
-        }
+        saved_or(&self.zap_presets, &[21, 100, 500, 1000, 2100, 5000])
+    }
+
+    /// The pills for zaps in Scruple.
+    pub fn grain_presets(&self) -> Vec<ZapPreset> {
+        saved_or(
+            &self.zap_grain_presets,
+            &[1_000, 10_000, 100_000, 1_000_000],
+        )
     }
 
     /// What a tap on the bolt sends, kept in desktop's range.
@@ -150,6 +153,19 @@ impl Prefs {
             instant_sats()
         }
     }
+}
+
+fn saved_or(saved: &[ZapPreset], built_in: &[u64]) -> Vec<ZapPreset> {
+    if !saved.is_empty() {
+        return saved.iter().take(PRESET_CAP).cloned().collect();
+    }
+    built_in
+        .iter()
+        .map(|&amount| ZapPreset {
+            amount,
+            message: String::new(),
+        })
+        .collect()
 }
 
 static PREFS: RwLock<Option<Prefs>> = RwLock::new(None);

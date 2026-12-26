@@ -310,9 +310,8 @@ pub async fn signed_in(app: &App, pk: PublicKey, browser: bool) -> Response {
         app.signer.unlink().await;
         return refused(NOT_OWNER);
     }
-    // A bunker signs now, so the browser no longer does.
     if !browser {
-        app.signer.unlink().await;
+        app.signer.replace_browser().await;
     }
     app.signed_in();
     let cookie = app.sessions.start();
@@ -324,8 +323,9 @@ pub async fn signed_in(app: &App, pk: PublicKey, browser: bool) -> Response {
 pub async fn logout(State(app): State<Shared>) -> Response {
     app.core.logout();
     app.forget_reads();
-    app.signer.unlink().await;
+    // Before anything that waits, so a closed page can't skip it.
     let cookie = app.sessions.end_all();
+    app.signer.unlink().await;
     let mut res = Redirect::to("/login").into_response();
     res.headers_mut().insert(header::SET_COOKIE, cookie);
     res

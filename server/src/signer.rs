@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -25,7 +25,7 @@ use satori_core::manager::{
     ConnectRx, DmEvent, PublishEvent, PublishRx, ScheduleEvent, WalletResultRx,
 };
 use satori_core::wallet::WalletEvent;
-use tokio::sync::{Mutex, mpsc};
+use tokio::sync::{Mutex, Notify, mpsc};
 
 use crate::pages::login;
 use crate::shell;
@@ -39,11 +39,30 @@ pub struct Hub {
     /// Requests the Browser signer is waiting on, for the page to carry.
     requests: Mutex<Option<mpsc::UnboundedReceiver<BrowserRequest>>>,
     browser: std::sync::Mutex<Option<Browser>>,
-    /// The action a signer request interrupted; the answer resumes it.
-    interrupted: Mutex<Option<Flow>>,
+    /// The actions signer requests interrupted, by request. Its answer
+    /// resumes one.
+    interrupted: std::sync::Mutex<HashMap<u64, Parked>>,
+    /// Tells waiting actions that the account signed out.
+    gone: Notify,
+    /// Tells them that another signer takes over, as after a sign-in on
+    /// another device. They carry on, but their pages stop waiting.
+    replaced: Notify,
     /// A sign-in still waiting for the user's signer app.
     pub waiting_login: Mutex<Option<login::Waiting>>,
 }
+
+/// An action waiting for the browser to answer a request.
+struct Parked {
+    since: Instant,
+    flow: Flow,
+}
+
+/// After this, [`Flow::Work`] isn't picked up again: the answer came long
+/// after anyone was waiting for it.
+const PARKED_LASTS: Duration = Duration::from_secs(120);
+
+/// Nobody answers after this, so the action is forgotten.
+const FORGET_PARKED: Duration = Duration::from_secs(600);
 
 struct Browser {
     signer: Arc<BrowserSigner>,
@@ -63,7 +82,13 @@ pub enum Flow {
     Zap(ZapWait, Render),
     /// Opening new direct messages: the browser decrypts them in batches.
     Dms(mpsc::UnboundedReceiver<DmEvent>, Render),
+    /// Anything else that may need a signature, up to its own page. The
+    /// other is what to show when it takes too long.
+    Work(Work, Late),
 }
+
+type Work = std::pin::Pin<Box<dyn Future<Output = Response> + Send>>;
+type Late = Box<dyn FnOnce(&App) -> Response + Send + Sync>;
 
 /// A zap's payments, one for each person it pays.
 pub struct ZapWait {
@@ -195,6 +220,17 @@ pub async fn zap(app: &App, rx: WalletResultRx, people: usize, render: Render) -
     drive(app, Flow::Zap(ZapWait::new(rx, people), render)).await
 }
 
+/// Do something that may need a signature, carrying signer requests, and
+/// show the page it ends with. When it takes too long it's dropped, and
+/// `late` is shown.
+pub async fn work(
+    app: &App,
+    work: impl Future<Output = Response> + Send + 'static,
+    late: Late,
+) -> Response {
+    drive(app, Flow::Work(Box::pin(work), late)).await
+}
+
 /// Open new direct messages and wait for it, carrying the decrypt requests.
 pub async fn dms(app: &App, rx: mpsc::UnboundedReceiver<DmEvent>, render: Render) -> Response {
     drive(app, Flow::Dms(rx, render)).await
@@ -216,19 +252,47 @@ impl Hub {
         signer: Arc<BrowserSigner>,
         requests: mpsc::UnboundedReceiver<BrowserRequest>,
     ) {
+        self.replaced.notify_waiters();
         *self.requests.lock().await = Some(requests);
         *self.browser.lock().unwrap() = Some(Browser {
             signer,
             ops: HashMap::new(),
         });
-        *self.interrupted.lock().await = None;
+        self.interrupted.lock().unwrap().clear();
     }
 
+    /// The account signed out.
     pub async fn unlink(&self) {
+        // They hold the requests for as long as they wait.
+        self.gone.notify_waiters();
+        self.forget_browser().await;
+    }
+
+    /// A bunker signs now, so the browser no longer does.
+    pub async fn replace_browser(&self) {
+        if self.in_browser() {
+            self.replaced.notify_waiters();
+            self.forget_browser().await;
+        }
+    }
+
+    async fn forget_browser(&self) {
         *self.requests.lock().await = None;
         *self.browser.lock().unwrap() = None;
-        *self.interrupted.lock().await = None;
+        self.interrupted.lock().unwrap().clear();
         *self.waiting_login.lock().await = None;
+    }
+
+    fn park(&self, id: u64, flow: Flow) {
+        let mut parked = self.interrupted.lock().unwrap();
+        parked.retain(|_, p| p.since.elapsed() < FORGET_PARKED);
+        let since = Instant::now();
+        parked.insert(id, Parked { since, flow });
+    }
+
+    /// The action that request `id` interrupted, and no other.
+    fn unpark(&self, id: u64) -> Option<Parked> {
+        self.interrupted.lock().unwrap().remove(&id)
     }
 
     /// Whether this account signs in the browser, so pages carry the poll.
@@ -260,18 +324,28 @@ pub enum Step {
 pub async fn drive(app: &App, mut flow: Flow) -> Response {
     let stop = tokio::time::sleep(ACTION_DEADLINE);
     tokio::pin!(stop);
-    let mut requests = app.signer.requests.lock().await;
+    let gone = app.signer.gone.notified();
+    tokio::pin!(gone);
+    let replaced = app.signer.replaced.notified();
+    tokio::pin!(replaced);
+    // From now on, even while it waits for the lock.
+    gone.as_mut().enable();
+    replaced.as_mut().enable();
+    // Held while it waits, or another page could take its request. Only
+    // when the browser signs: nobody else has any to carry.
+    let mut requests = Some(app.signer.requests.lock().await).filter(|r| r.is_some());
     loop {
         let next_request = async {
-            match requests.as_mut() {
+            match requests.as_mut().and_then(|r| r.as_mut()) {
                 Some(rx) => rx.recv().await,
                 None => std::future::pending().await,
             }
         };
         tokio::select! {
+            _ = &mut gone => return signed_out(),
             Some(req) = next_request => {
                 drop(requests);
-                *app.signer.interrupted.lock().await = Some(flow);
+                app.signer.park(req.id, flow);
                 return carry(app, req);
             }
             step = step(&mut flow) => match step {
@@ -306,7 +380,12 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                 }
                 None => {}
             },
-            _ = &mut stop => {
+            () = async {
+                tokio::select! {
+                    _ = &mut stop => {}
+                    _ = &mut replaced => {}
+                }
+            } => {
                 return match flow {
                     Flow::Connect(rx, _) => {
                         *app.signer.waiting_login.lock().await = Some(login::Waiting { rx, uri: None, auth_url: None });
@@ -316,16 +395,26 @@ pub async fn drive(app: &App, mut flow: Flow) -> Response {
                     | Flow::Schedule(_, render)
                     | Flow::Dms(_, render) => render(app, Outcome::Slow),
                     Flow::Zap(mut zap, render) => render(app, zap.out_of_time()),
+                    Flow::Work(_, late) => late(app),
                 };
             }
         }
     }
 }
 
+/// For a page whose account signed out while it waited.
+fn signed_out() -> Response {
+    let mut res = (StatusCode::UNAUTHORIZED, "Sign in first.").into_response();
+    res.headers_mut()
+        .insert("H-Redirect", HeaderValue::from_static("/login"));
+    res
+}
+
 /// One event from the flow; `Some` when it's finished.
 pub async fn step(flow: &mut Flow) -> Option<Step> {
     match flow {
         Flow::Connect(rx, _) => login::connect_step(rx.recv().await),
+        Flow::Work(work, _) => Some(Step::Done(work.as_mut().await)),
         Flow::Publish(rx, _) => match rx.recv().await {
             Some(PublishEvent::Held {
                 token, hold_secs, ..
@@ -480,11 +569,13 @@ pub async fn answer(State(app): State<Shared>, Path(id): Path<u64>, body: Bytes)
     };
     let answer = read_answer(method, text);
     signer.resolve(id, answer);
-    // Taken in its own statement: a guard in the match would stay locked
-    // while the flow runs, and its next request would wait on it forever.
-    let interrupted = app.signer.interrupted.lock().await.take();
-    match interrupted {
-        Some(flow) => drive(&app, flow).await,
+    // Only by the answer it waits for: other pages carry requests too.
+    match app.signer.unpark(id) {
+        Some(Parked {
+            since,
+            flow: Flow::Work(_, late),
+        }) if since.elapsed() > PARKED_LASTS => late(&app),
+        Some(parked) => drive(&app, parked.flow).await,
         // A request no page started: nothing to show.
         None => no_swap(),
     }
@@ -515,6 +606,22 @@ pub fn no_swap() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Two tabs can each have a prompt open, answered in any order.
+    #[test]
+    fn an_answer_resumes_only_its_own_action() {
+        let hub = Hub::default();
+        let work = || {
+            let res = || StatusCode::OK.into_response();
+            Flow::Work(Box::pin(async move { res() }), Box::new(move |_| res()))
+        };
+        hub.park(1, work());
+        hub.park(2, work());
+        assert!(hub.unpark(3).is_none());
+        assert!(hub.unpark(1).is_some());
+        assert!(hub.unpark(1).is_none(), "once");
+        assert!(hub.unpark(2).is_some());
+    }
 
     fn zap_of(people: usize) -> ZapWait {
         ZapWait::new(mpsc::unbounded_channel().1, people)

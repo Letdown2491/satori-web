@@ -14,7 +14,8 @@
 //!
 //! **Cross-site requests:** every POST must come from this origin, judged by
 //! the `Origin` header (or `Sec-Fetch-Site` when a browser sends no
-//! `Origin`). Cross-site form posts are refused before any handler runs.
+//! `Origin`, or says "null"). Cross-site form posts are refused before any
+//! handler runs.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -123,6 +124,14 @@ impl Owner {
             }
         }
     }
+}
+
+/// `SATORI_HTTPS`: the server sits behind HTTPS.
+pub fn behind_https() -> bool {
+    matches!(
+        std::env::var("SATORI_HTTPS").as_deref(),
+        Ok("1" | "true" | "yes")
+    )
 }
 
 // --- sessions ----------------------------------------------------------------
@@ -235,11 +244,18 @@ fn public(path: &str) -> bool {
 /// something (a column's source) asks it too.
 pub fn same_origin(headers: &HeaderMap) -> bool {
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    let site = headers.get("sec-fetch-site").and_then(|s| s.to_str().ok());
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) {
+        // Our own forms say "null" when helm.js didn't load, because of the
+        // page's referrer policy. No page can set the other header itself.
+        // Browsers leave it out over plain http, so there they're refused.
+        if origin == "null" {
+            return site == Some("same-origin");
+        }
         let origin_host = origin.split("://").nth(1);
-        return origin != "null" && host.is_some() && origin_host == host;
+        return host.is_some() && origin_host == host;
     }
-    match headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) {
+    match site {
         Some(site) => site == "same-origin" || site == "none",
         // Neither header: not a browser that could be tricked into the
         // request (curl, scripts on this machine).
@@ -302,6 +318,15 @@ mod tests {
             ("host", "127.0.0.1:8137"),
             ("origin", "null")
         ])));
+        let null_from = |site| {
+            same_origin(&headers(&[
+                ("host", "127.0.0.1:8137"),
+                ("origin", "null"),
+                ("sec-fetch-site", site),
+            ]))
+        };
+        assert!(null_from("same-origin"));
+        assert!(!null_from("cross-site") && !null_from("same-site") && !null_from("none"));
         assert!(!same_origin(&headers(&[
             ("host", "127.0.0.1:8137"),
             ("sec-fetch-site", "cross-site")

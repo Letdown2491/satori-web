@@ -408,6 +408,11 @@ pub fn sentence(s: &str) -> String {
     }
 }
 
+/// A count with its noun, singular or plural.
+pub fn counted(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// 1234567 as "1,234,567".
 pub fn grouped(n: u64) -> String {
     let n = n.to_string();

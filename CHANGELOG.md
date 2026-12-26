@@ -8,29 +8,34 @@ All notable changes to this project are documented here. The format is based on
 
 ## [0.13.0] - Unreleased
 
-A new zap page, a Zap button on profiles, and a clearer wallet setup, matching Android and desktop. Scruple eCash comes to the web in a later release.
+A Scruple eCash wallet, a new zap page, and a Zap button on profiles, matching Android and desktop.
 
 ### Added
 
+- **Scruple eCash** (#55). The Wallet page has a Scruple tab with a small wallet inside Satori: create one, or import the 24 words of one you have, such as from Android, desktop or Scroop. Zap in grains, send and receive as eCash or on-chain, and see your recent payments. Scruple is experimental, so keep only what you can afford to lose.
+- **Get zapped in Scruple,** even while you're offline. It's off until you turn it on, and Satori asks before replacing a wallet another app set up. These zaps show in your notifications once the money has arrived.
 - **Zap a person from their profile** (#55), not only their posts.
 - **Other ways to pay have their own tab.** It lists the person's payment targets, such as Bitcoin, Monero or Cash App, each with a QR code, the address, Copy and Open in wallet. Satori can't see these payments, so they don't show up as zaps.
 - **Your balance on the zap page,** if your wallet shares it. It says so when there isn't enough.
-- **Satori asks before a large zap,** above 10,000 sats.
+- **Satori asks before a large zap,** above 10,000 sats or 1,000,000 grains.
 - **Edit your saved amounts from the zap page,** with the pencil beside them. They're still in Settings too.
 
 ### Changed
 
 - **A new zap page:** a large amount you can type over, your saved amounts, a message, who can see the zap, and a button that says what it sends.
 - **The bolt opens the zap page when you have no wallet,** so you can still see the other ways to pay. It used to open the wallet page.
-- **A clearer wallet page.** It says what a wallet is for, which ones work, and that the connection lets Satori spend from it.
+- **A clearer wallet page,** with a tab each for Lightning and Scruple. It says what a wallet is for, which ones work, and that the connection lets Satori spend from it.
 - **Built on Satori 0.22.0's core.**
 
 ### Fixed
 
-- **A zap page pays only once.** Pressing Zap twice, or going back to a page that has already paid without reloading it, no longer pays again.
+- **A zap page pays only once.** Pressing Zap twice, or going back to a page that has already paid without reloading it, no longer pays again. Choose another amount there, and it says that zap was already started.
 - **Satori no longer says "Zapped" when it doesn't know.** If your wallet doesn't answer in time, it tells you to check there before you try again.
 - **Zaps shared between several people wait for every payment,** and say how many were paid when some weren't. Before, only the first counted.
 - **Forms work again with JavaScript off** in browsers that hide where a form came from, such as Chromium. Satori refused them as if another site had sent them.
+- **Signing out doesn't wait for a zap** any more. It could take up to 30 seconds.
+- **Two signing requests at once** each show how they ended. Answering one used to lose the other's page.
+- **With a bunker, a slow zap no longer holds up** a like or a post in another tab.
 
 ## [0.12.2] - 2026-12-24
 

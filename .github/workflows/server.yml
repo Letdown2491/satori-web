@@ -25,21 +25,19 @@ jobs:
   pinned:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: server
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: actions/cache@v4
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            server/target
-          key: server-${{ hashFiles('server/Cargo.lock') }}
+          workspaces: server
       - name: Formatting
         run: cargo fmt --check
       - name: Clippy (warnings denied)
@@ -62,12 +60,26 @@ jobs:
           kill -TERM "$SRV"; wait "$SRV" || true
           [ -n "$ok" ] || { echo "the server didn't answer within 20s"; exit 1; }
 
+  dependencies:
+    # Known holes, licenses and sources (server/deny.toml). Daily too, since
+    # a hole can be found in a version that was fine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2 branch head
+        with:
+          tool: cargo-deny
+      - run: cargo deny --locked check
+        working-directory: server
+
   image:
     # The Docker image builds from the pinned core (docker-compose.yml).
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the image
         run: DOCKER_BUILDKIT=1 docker build -t satori-web server
       - name: Boot smoke test
@@ -85,15 +97,18 @@ jobs:
   core-main:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: satori-web
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: Letdown2491/satori-desktop
           path: satori-desktop
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
       - name: Build and test against satori-desktop's main
         working-directory: satori-web/server
         run: |

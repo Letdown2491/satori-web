@@ -17,6 +17,7 @@ pub mod post;
 pub mod post_menu;
 pub mod profile;
 pub mod relays;
+pub mod scruple;
 pub mod search;
 pub mod settings;
 pub mod settings_tabs;

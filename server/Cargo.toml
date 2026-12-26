@@ -10,7 +10,9 @@ description = "Satori for the web: a single-user Nostr client server-rendered on
 # The core, pinned to a commit on satori-desktop's main (CONTRIBUTING.md,
 # "Setup"). For development, server/.cargo/config.toml points it at the
 # sibling checkout instead (CONTRIBUTING.md); that file is not committed.
-satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "43542b74ac63ed018f4646f32f6b8219ba99c1d2", features = ["browser"] }
+# Its Scruple wallet comes from a fork of scruple-mint with our fixes, which
+# no advisory database covers: check upstream for fixes when moving the pin.
+satori-core = { git = "https://github.com/Letdown2491/satori-desktop", rev = "43542b74ac63ed018f4646f32f6b8219ba99c1d2", features = ["browser", "scruple"] }
 nostr = "0.45"
 axum = { version = "0.8", features = ["multipart"] }
 maud = { version = "0.27", features = ["axum"] }
@@ -23,6 +25,9 @@ pulldown-cmark = { version = "0.13", default-features = false, features = ["html
 reqwest = { version = "0.12", default-features = false, features = ["stream"] }
 rand = "0.8"
 sha2 = "0.10"
+# The core takes the 24 words of a Scruple wallet in a string it wipes. The
+# request they arrive in is ordinary memory.
+zeroize = { version = "1", features = ["serde"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 # Only for the format names of the core's decoded images (no codecs).
 image = { version = "0.25", default-features = false }

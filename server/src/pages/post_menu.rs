@@ -366,11 +366,6 @@ pub async fn engagement(
     shell::page(&app, "Reactions, zaps and reposts", Nav::None, body)
 }
 
-/// A count with its noun, singular or plural.
-fn counted(n: usize, one: &str, many: &str) -> String {
-    format!("{n} {}", if n == 1 { one } else { many })
-}
-
 fn engagement_list(details: Option<&EngagementDetails>) -> Markup {
     let Some(d) = details else {
         return html! { p class="quiet" { "Couldn't reach the relays. Try again in a moment." } };
@@ -400,7 +395,7 @@ fn engagement_list(details: Option<&EngagementDetails>) -> Markup {
     html! {
         @if !d.reactions.is_empty() {
             section {
-                h3 { (counted(d.reactions.len(), "reaction", "reactions")) }
+                h3 { (render::counted(d.reactions.len(), "reaction", "reactions")) }
                 ul {
                     @for r in d.reactions.iter().take(SHOWN) {
                         (person(Some(&r.who), html! {
@@ -417,10 +412,10 @@ fn engagement_list(details: Option<&EngagementDetails>) -> Markup {
         @if !d.zaps.is_empty() {
             @let total: u64 = d.zaps.iter().map(|z| z.sats).sum();
             section {
-                h3 { (counted(d.zaps.len(), "zap", "zaps")) " · " (counted(total as usize, "sat", "sats")) }
+                h3 { (render::counted(d.zaps.len(), "zap", "zaps")) " · " (render::counted(total as usize, "sat", "sats")) }
                 ul {
                     @for z in d.zaps.iter().take(SHOWN) {
-                        (person(z.who.as_ref(), html! { (counted(z.sats as usize, "sat", "sats")) }))
+                        (person(z.who.as_ref(), html! { (render::counted(z.sats as usize, "sat", "sats")) }))
                     }
                     (more(d.zaps.len()))
                 }
@@ -428,7 +423,7 @@ fn engagement_list(details: Option<&EngagementDetails>) -> Markup {
         }
         @if !d.reposts.is_empty() {
             section {
-                h3 { (counted(d.reposts.len(), "repost", "reposts")) }
+                h3 { (render::counted(d.reposts.len(), "repost", "reposts")) }
                 ul {
                     @for pk in d.reposts.iter().take(SHOWN) { (person(Some(pk), html! {})) }
                     (more(d.reposts.len()))

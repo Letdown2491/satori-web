@@ -47,10 +47,7 @@ fn main() {
         (None, Some(n)) => eprintln!("[web] {n}"),
         (None, None) => {}
     }
-    let https = matches!(
-        std::env::var("SATORI_HTTPS").as_deref(),
-        Ok("1" | "true" | "yes")
-    );
+    let https = auth::behind_https();
     // Only the owner may sign in. The core asks right after a signer
     // approves, before it saves anything or replaces the signed-in account,
     // so a stranger's bunker can't sign the owner out.
@@ -86,6 +83,7 @@ fn main() {
         drafts_syncing: Default::default(),
         wallet_pending: Default::default(),
         zap_codes: Default::default(),
+        scruple_work: Default::default(),
     });
 
     let router = Router::new()
@@ -252,6 +250,33 @@ fn main() {
         .route("/wallet/balance", get(pages::wallet::balance))
         .route("/wallet/connect", post(pages::wallet::connect))
         .route("/wallet/allow", post(pages::wallet::allow))
+        .route("/wallet/scruple/create", post(pages::scruple::create))
+        .route("/wallet/scruple/import", post(pages::scruple::import))
+        .route(
+            "/wallet/scruple/words",
+            get(pages::scruple::words).post(pages::scruple::reveal),
+        )
+        .route(
+            "/wallet/scruple/words/saved",
+            post(pages::scruple::words_saved),
+        )
+        .route("/wallet/scruple/ready", get(pages::scruple::ready))
+        .route("/wallet/scruple/settings", get(pages::scruple::settings))
+        .route("/wallet/scruple/receiving", post(pages::scruple::receiving))
+        .route("/wallet/scruple/mint", post(pages::scruple::add_mint))
+        .route("/wallet/scruple/delete", post(pages::scruple::delete))
+        .route(
+            "/wallet/scruple/send",
+            get(pages::scruple::send_page).post(pages::scruple::send),
+        )
+        .route(
+            "/wallet/scruple/receive",
+            get(pages::scruple::receive_page).post(pages::scruple::receive),
+        )
+        .route("/wallet/scruple/payments", get(pages::scruple::payments))
+        .route("/wallet/scruple/payment", get(pages::scruple::payment))
+        .route("/wallet/scruple/shared", post(pages::scruple::shared))
+        .route("/wallet/scruple/retry", post(pages::scruple::retry))
         .route("/wallet/disconnect", post(pages::wallet::disconnect))
         .route("/draft", post(pages::drafts::save))
         .route("/drafts", get(pages::drafts::page))

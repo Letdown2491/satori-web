@@ -24,8 +24,9 @@ RUN apt-get update \
 COPY --from=build /satori-web /usr/local/bin/satori-web
 USER satori
 # Pages, styles, fonts and scripts are all inside the binary; the data
-# folder holds the event store, your session, drafts and the wallet's
-# connection secret.
+# folder holds the event store, your session, drafts, the Lightning wallet's
+# connection secret, and the Scruple eCash wallet with the password that
+# opens it. Back it up like money, and let nobody else read it.
 ENV HOST=0.0.0.0 PORT=8787 XDG_DATA_HOME=/data
 VOLUME /data
 EXPOSE 8787

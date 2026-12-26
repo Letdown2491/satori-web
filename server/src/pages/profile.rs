@@ -166,9 +166,9 @@ fn header(
                     @if me == Some(pk) {
                         a class="button" href="/profile/edit" { "Edit profile" }
                     } @else {
-                        @if profile.is_some_and(|p| !p.lud.trim().is_empty()) || !targets.is_empty() {
-                            a class="button" href={ (link) "/zap" } { "Zap" }
-                        }
+                        // Always there: whether they take Scruple isn't known
+                        // yet, and the zap page says when there's no way.
+                        a class="button" href={ (link) "/zap" } { "Zap" }
                         a class="button" href={ "/m/" (render::npub(&pk)) } { "Message" }
                         (follow_button(&link, app.core.is_following(&pk), None))
                         details class="more-menu" h-dismiss {

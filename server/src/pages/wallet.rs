@@ -1,5 +1,8 @@
-//! The wallet (#17): a Nostr Wallet Connect connection, through the
-//! core's payer, as desktop's Wallet pane. Paste the connection string
+//! The Wallet page, with a tab for Lightning and one for the Scruple eCash
+//! wallet inside Satori (scruple.rs).
+//!
+//! Lightning (#17) is a Nostr Wallet Connect connection, through the core's
+//! payer. Paste the connection string
 //! your wallet app shows; zaps then pay through it.
 //!
 //! The connection secret goes to the core's secret store and never comes
@@ -8,7 +11,7 @@
 
 use std::time::Duration;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Redirect, Response};
 use maud::{Markup, html};
@@ -70,7 +73,7 @@ pub fn section(app: &App, from: From) -> Markup {
                 Status::Connecting => {
                     p class="wallet-state" { "Reaching your wallet…" }
                     p class="settings-hint" { "If it asks, approve the connection there." }
-                    noscript { p { a href="/wallet" { "Check again" } } }
+                    noscript { p { a href="/wallet?tab=lightning" { "Check again" } } }
                 }
                 Status::Disconnected => {
                     @if from == From::Wallet {
@@ -130,11 +133,46 @@ pub async fn balance(State(app): State<Shared>) -> Response {
     shell::fragment(balance_line(&info, false))
 }
 
-/// GET /wallet.
-pub async fn page(State(app): State<Shared>) -> Response {
+#[derive(Deserialize)]
+pub struct TabQuery {
+    #[serde(default)]
+    tab: String,
+}
+
+/// The Wallet page's tabs: the wallet you connect, and the one in Satori.
+pub fn tabs(scruple: bool) -> Markup {
+    html! {
+        nav class="segments wallet-tabs" aria-label="Wallets" {
+            a href="/wallet?tab=lightning" aria-current=[(!scruple).then_some("page")] { (icon(Icon::Zap)) "Lightning" }
+            a href="/wallet?tab=scruple" aria-current=[scruple.then_some("page")] { (crate::payto::mark("scruple")) "Scruple" }
+        }
+    }
+}
+
+/// GET /wallet. Opens on the wallet you have, Lightning first.
+pub async fn page(
+    State(app): State<Shared>,
+    headers: HeaderMap,
+    Query(q): Query<TabQuery>,
+) -> Response {
+    let scruple = match q.tab.as_str() {
+        "scruple" => true,
+        "lightning" => false,
+        _ => {
+            matches!(app.core.wallet().status(), Status::Disconnected)
+                && app.core.scruple().with_state(|s| s.exists)
+        }
+    };
+    if scruple {
+        return crate::pages::scruple::tab(&app, &headers).await;
+    }
     app.core.refresh_wallet_balance();
-    let body = html! { (section(&app, From::Wallet)) };
-    shell::page(&app, "Wallet", Nav::None, body)
+    shell::page(
+        &app,
+        "Wallet",
+        Nav::None,
+        html! { (tabs(false)) (section(&app, From::Wallet)) },
+    )
 }
 
 /// GET /wallet/status: the section again, while it connects.
@@ -226,7 +264,7 @@ fn answer(app: &App, headers: &HeaderMap, back: &str) -> Response {
     }
     match from {
         From::Settings => Redirect::to("/settings?tab=wallet").into_response(),
-        From::Wallet => Redirect::to("/wallet").into_response(),
+        From::Wallet => Redirect::to("/wallet?tab=lightning").into_response(),
     }
 }
 

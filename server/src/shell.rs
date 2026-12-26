@@ -30,7 +30,7 @@ const REFERRER: &str = "no-referrer";
 
 /// Without JavaScript, our own forms have to say where they come from: with
 /// `no-referrer`, browsers send them with `Origin: null`, and the cross-site
-/// check (auth.rs) refuses that. Other sites still learn nothing.
+/// check (auth.rs) refuses that over plain http. Other sites still learn nothing.
 const REFERRER_NO_SCRIPT: &str = "same-origin";
 
 /// The security headers every response carries. Images, fonts and scripts
@@ -299,6 +299,15 @@ fn frame(
             }
         }
     };
+    // A wallet with money in it is worth a question.
+    let has_scruple = app.core.scruple().with_state(|s| s.exists);
+    let sign_out = |class: &str, role: Option<&str>| {
+        html! {
+            form action="/logout" method="post" {
+                button role=[role] class=(class) type="submit" { "Sign out" }
+            }
+        }
+    };
     let you = html! {
         details class="you" {
             summary aria-label="Your menu" { (avatar) span class="you-name" { (name) } }
@@ -314,8 +323,10 @@ fn frame(
                 hr;
                 a role="menuitem" href="/settings" { "Settings" }
                 hr;
-                form action="/logout" method="post" {
-                    button role="menuitem" class="danger" type="submit" { "Sign out" }
+                @if has_scruple {
+                    button type="button" role="menuitem" class="danger" popovertarget="confirm-sign-out" { "Sign out" }
+                } @else {
+                    (sign_out("danger", Some("menuitem")))
                 }
             }
         }
@@ -414,6 +425,14 @@ fn frame(
                     // private lists) to the extension.
                     div h-get="/signer/next" h-trigger="every 3s" h-swap="none" h-push-url="false" {}
                 }
+        @if has_scruple {
+            (render::confirm(
+                "confirm-sign-out",
+                "Sign out?",
+                "Your Scruple wallet stays on this server, encrypted. It opens again when you sign in.",
+                sign_out("primary", None),
+            ))
+        }
                 // Where a picture or video opens (lightbox.rs).
                 div id="lightbox" {}
                 (toasts())

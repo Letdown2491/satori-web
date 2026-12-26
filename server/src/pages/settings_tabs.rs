@@ -24,6 +24,7 @@ use serde::Deserialize;
 use crate::core_prefs;
 use crate::form::Form;
 use crate::pages::settings::{PRIVACY_MODES, Theme, mode_name, prefs, theme};
+use crate::pages::zap::{Typed, Unit};
 use crate::render::{self, sentence};
 use crate::shell::{self, Nav};
 use crate::signer::{self, Outcome};
@@ -814,11 +815,19 @@ fn wallet_tab(app: &App) -> Markup {
         (group("Lightning wallet", "Zap in sats from a wallet you already use.", html! {
             (crate::pages::wallet::section(app, crate::pages::wallet::From::Settings))
         }))
-        (group("Saved amounts", crate::pages::zap::EDITOR_HINT, html! {
-            div class="settings-zaps" {
-                (crate::pages::zap::editor("settings", &Default::default(), None))
+        (group("Scruple eCash", "A small wallet inside Satori, for zaps in Scruple (XSL).", html! {
+            div class="wallet" {
+                p { (app.core.scruple().with_state(crate::pages::scruple::summary)) }
+                p { a class="button" href=(crate::pages::scruple::HOME) { "Open Scruple wallet" } }
             }
         }))
+        @for unit in [Unit::Sats, Unit::Grains] {
+            (group(if unit == Unit::Sats { "Saved amounts" } else { "Saved amounts in Scruple" }, unit.editor_hint(), html! {
+                div class="settings-zaps" {
+                    (crate::pages::zap::editor("settings", &Typed::saved_in(unit), None))
+                }
+            }))
+        }
     }
 }
 

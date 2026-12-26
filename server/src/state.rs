@@ -60,7 +60,10 @@ pub struct App {
     /// A wallet connection waiting on "Allow & retry", and the last
     /// connect error.
     pub wallet_pending: Mutex<crate::pages::wallet::Pending>,
-    /// The zap sheets' codes, each good for one payment.
+    /// What the Scruple wallet is busy with.
+    pub scruple_work: Mutex<crate::pages::scruple::Work>,
+    /// The codes of the zap sheet and the wallet's Send, each good for one
+    /// payment.
     pub zap_codes: Mutex<crate::pages::zap::Codes>,
 }
 

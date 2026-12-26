@@ -504,7 +504,7 @@ async fn draw(app: &App, q: &NotifQuery, got: Got, stage: Stage, parents: &mut P
         }
         items.push(Item::new(
             format!("n-{}", ev.id.to_hex()),
-            row(ev, &profiles, &parents, me, &mine),
+            row(app, ev, &profiles, &parents, me, &mine),
         ));
     }
     let after = html! {
@@ -729,7 +729,7 @@ impl What {
 /// when it carries an `e` tag, a quote when it carries only `q`.
 fn what(ev: &Event) -> What {
     match u16::from(ev.kind) {
-        9735 => What::Zap,
+        9735 | SCRUPLE_ZAP => What::Zap,
         7 => What::Reaction,
         6 | 16 => What::Repost,
         1018 => What::PollVote,
@@ -775,14 +775,41 @@ fn parent_id(ev: &Event) -> Option<String> {
             Some(comment::Ref::Event(id)) => Some(id.to_string()),
             _ => None,
         },
-        9735 | 1018 | 16 | 6 => tag("e", false),
+        9735 | SCRUPLE_ZAP | 1018 | 16 | 6 => tag("e", false),
         7 => tag("e", true),
         _ => None,
     }
 }
 
+/// A zap in Scruple eCash. The core only passes on claimed ones.
+const SCRUPLE_ZAP: u16 = satori_core::scruple::proto::KIND_ZAP;
+
+/// What a zap says and brought: its amount, in its own unit, and message.
+struct Zapped {
+    amount: Option<String>,
+    message: String,
+}
+
+fn zapped(app: &App, ev: &Event) -> Zapped {
+    if u16::from(ev.kind) == SCRUPLE_ZAP {
+        return Zapped {
+            // What arrived, not what the event says.
+            amount: app
+                .core
+                .claimed_grains(&ev.id)
+                .map(crate::pages::scruple::grains),
+            message: ev.content.clone(),
+        };
+    }
+    let z = satori_core::notifications::parse_zap_receipt(ev);
+    Zapped {
+        amount: (z.sats > 0).then(|| render::sats(z.sats)),
+        message: z.message,
+    }
+}
+
 /// What they did, in words: "replied", "reacted", "zapped 21 sats".
-fn verb(ev: &Event, zap: Option<&satori_core::notifications::ZapInfo>) -> String {
+fn verb(ev: &Event, zap: Option<&Zapped>) -> String {
     match what(ev) {
         What::Reply => "replied".to_string(),
         What::Mention => "mentioned you".to_string(),
@@ -793,9 +820,9 @@ fn verb(ev: &Event, zap: Option<&satori_core::notifications::ZapInfo>) -> String
             "" | "+" => "liked".to_string(),
             _ => "reacted".to_string(),
         },
-        What::Zap => match zap.map(|z| z.sats).unwrap_or(0) {
-            0 => "zapped".to_string(),
-            n => format!("zapped {n} sats"),
+        What::Zap => match zap.and_then(|z| z.amount.as_deref()) {
+            None => "zapped".to_string(),
+            Some(n) => format!("zapped {n}"),
         },
     }
 }
@@ -834,6 +861,7 @@ fn glyph(ev: &Event) -> Markup {
 }
 
 fn row(
+    app: &App,
     ev: &Event,
     profiles: &HashMap<PublicKey, Profile>,
     parents: &HashMap<String, ParentNote>,
@@ -842,7 +870,7 @@ fn row(
 ) -> Markup {
     let who = actor(ev);
     let kind = what(ev);
-    let zap = (kind == What::Zap).then(|| satori_core::notifications::parse_zap_receipt(ev));
+    let zap = (kind == What::Zap).then(|| zapped(app, ev));
     let verb = verb(ev, zap.as_ref());
     // A reaction's emoji is the glyph, which is hidden from screen
     // readers; they hear it after the verb.
