@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.13.0] - Unreleased
+## [0.13.0] - 2026-12-25
 
 A Scruple eCash wallet, a new zap page, and a Zap button on profiles, matching Android and desktop.
 
